@@ -2,29 +2,36 @@
   {
     "objectID": "index.html",
     "href": "index.html",
-    "title": "Mercado Inmobiliario de Rosario — Relevamiento Mensual",
+    "title": "Observatorio Inmobiliario Rosario",
     "section": "",
-    "text": "Relevamiento correspondiente a diciembre 2026 sobre 2.636 departamentos publicados en Rosario (859 en alquiler en pesos y 1612 en venta en dólares con superficie verificada). Debido a la fuerte asimetría positiva del mercado inmobiliario, se utilizan mediana y rango intercuartílico (IQR) como medidas robustas de tendencia central y dispersión.\nNota: Resumen automático no disponible en esta compilación."
+    "text": "Monitoreo estadístico independiente sobre 2.636 propiedades activas. \n    Métricas robustas (mediana e IQR) diseñadas para tasación, inversión y análisis comercial.\n  \n  \n    💻 GitHub: MarcosLeguizamon97\n    📂 Código y Metodología\n    ✉️ Contactar al Autor"
   },
   {
-    "objectID": "index.html#resumen-ejecutivo",
-    "href": "index.html#resumen-ejecutivo",
-    "title": "Mercado Inmobiliario de Rosario — Relevamiento Mensual",
-    "section": "",
-    "text": "Relevamiento correspondiente a diciembre 2026 sobre 2.636 departamentos publicados en Rosario (859 en alquiler en pesos y 1612 en venta en dólares con superficie verificada). Debido a la fuerte asimetría positiva del mercado inmobiliario, se utilizan mediana y rango intercuartílico (IQR) como medidas robustas de tendencia central y dispersión.\nNota: Resumen automático no disponible en esta compilación."
+    "objectID": "index.html#claves-del-mes",
+    "href": "index.html#claves-del-mes",
+    "title": "Observatorio Inmobiliario Rosario",
+    "section": "Claves del Mes",
+    "text": "Claves del Mes\n\nResumen ejecutivo generado sobre las métricas medianas de oferta pública."
+  },
+  {
+    "objectID": "index.html#mapa-interactivo-de-rosario",
+    "href": "index.html#mapa-interactivo-de-rosario",
+    "title": "Observatorio Inmobiliario Rosario",
+    "section": "Mapa Interactivo de Rosario",
+    "text": "Mapa Interactivo de Rosario\nExplora la distribución espacial de los valores medianos de venta (\\(\\text{USD}/m^2\\)) y alquiler (\\(\\text{ARS}\\)) en los principales barrios de la ciudad. Haz clic en cada círculo para ver el detalle completo."
   },
   {
     "objectID": "index.html#mercado-de-alquileres-ars",
     "href": "index.html#mercado-de-alquileres-ars",
-    "title": "Mercado Inmobiliario de Rosario — Relevamiento Mensual",
-    "section": "1. Mercado de Alquileres (ARS)",
-    "text": "1. Mercado de Alquileres (ARS)\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nBarrio\nAvisos\nMediana (\\() |IQR (\\))\nP25 - P75 ($)\n\n\n\n\n\nPuerto Norte\n21\n$1.200.000\n$1.020.000\n$780.000 - $1.800.000\n\n\nFisherton\n14\n$1.150.000\n$530.000\n$720.000 - $1.250.000\n\n\nCentro\n327\n$580.000\n$300.000\n$450.000 - $750.000\n\n\nMartin\n40\n$535.000\n$252.500\n$450.000 - $702.500\n\n\nLourdes\n52\n$525.000\n$305.000\n$380.000 - $685.000\n\n\nArroyito\n16\n$524.500\n$773.750\n$445.000 - $1.218.750\n\n\nAbasto\n46\n$480.000\n$222.500\n$420.000 - $642.500\n\n\nEchesortu\n20\n$455.000\n$185.000\n$422.500 - $607.500\n\n\nAlberto Olmedo\n31\n$450.000\n$205.000\n$380.000 - $585.000\n\n\nRepública De La Sexta\n35\n$450.000\n$150.000\n$350.000 - $500.000\n\n\nLuis Agote\n29\n$430.000\n$119.000\n$380.000 - $499.000"
+    "title": "Observatorio Inmobiliario Rosario",
+    "section": "Mercado de Alquileres (ARS)",
+    "text": "Mercado de Alquileres (ARS)\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nBarrio\nAvisos\nMediana (\\() |IQR (\\))\nP25 - P75 ($)\n\n\n\n\n\nPuerto Norte\n21\n$1.200.000\n$1.020.000\n$780.000 - $1.800.000\n\n\nFisherton\n14\n$1.150.000\n$530.000\n$720.000 - $1.250.000\n\n\nCentro\n327\n$580.000\n$300.000\n$450.000 - $750.000\n\n\nMartin\n40\n$535.000\n$252.500\n$450.000 - $702.500\n\n\nLourdes\n52\n$525.000\n$305.000\n$380.000 - $685.000\n\n\nArroyito\n16\n$524.500\n$773.750\n$445.000 - $1.218.750\n\n\nAbasto\n46\n$480.000\n$222.500\n$420.000 - $642.500\n\n\nEchesortu\n20\n$455.000\n$185.000\n$422.500 - $607.500\n\n\nAlberto Olmedo\n31\n$450.000\n$205.000\n$380.000 - $585.000\n\n\nRepública De La Sexta\n35\n$450.000\n$150.000\n$350.000 - $500.000\n\n\nLuis Agote\n29\n$430.000\n$119.000\n$380.000 - $499.000"
   },
   {
     "objectID": "index.html#mercado-de-venta-usd-m²",
     "href": "index.html#mercado-de-venta-usd-m²",
-    "title": "Mercado Inmobiliario de Rosario — Relevamiento Mensual",
-    "section": "2. Mercado de Venta (USD / m²)",
-    "text": "2. Mercado de Venta (USD / m²)\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nBarrio\nAvisos\nMediana (USD/m²)\nIQR (USD/m²)\nP25 - P75 (USD/m²)\n\n\n\n\nAlberdi\n29\nUS$ 3.500,00\nUS$ 1.359,94\nUS$ 2.589,04 - US$ 3.948,98\n\n\nAlberto Olmedo\n141\nUS$ 3.478,22\nUS$ 1.334,12\nUS$ 2.468,80 - US$ 3.802,92\n\n\nPuerto Norte\n35\nUS$ 3.261,68\nUS$ 1.316,04\nUS$ 2.608,69 - US$ 3.924,73\n\n\nCentro\n762\nUS$ 2.111,56\nUS$ 858,64\nUS$ 1.702,88 - US$ 2.561,52\n\n\nLourdes\n88\nUS$ 2.096,39\nUS$ 519,72\nUS$ 1.907,75 - US$ 2.427,48\n\n\nMartin\n74\nUS$ 2.075,32\nUS$ 799,66\nUS$ 1.721,76 - US$ 2.521,43\n\n\nArroyito\n13\nUS$ 2.057,35\nUS$ 434,36\nUS$ 1.761,90 - US$ 2.196,26\n\n\nAbasto\n64\nUS$ 1.994,12\nUS$ 705,69\nUS$ 1.778,14 - US$ 2.483,83\n\n\nFisherton\n41\nUS$ 1.982,09\nUS$ 643,14\nUS$ 1.700,00 - US$ 2.343,14\n\n\nRepública De La Sexta\n28\nUS$ 1.589,58\nUS$ 547,32\nUS$ 1.273,03 - US$ 1.820,36\n\n\nEchesortu\n15\nUS$ 1.518,52\nUS$ 652,56\nUS$ 1.088,34 - US$ 1.740,91\n\n\nLuis Agote\n19\nUS$ 1.500,00\nUS$ 446,49\nUS$ 1.153,90 - US$ 1.600,38"
+    "title": "Observatorio Inmobiliario Rosario",
+    "section": "Mercado de Venta (USD / m²)",
+    "text": "Mercado de Venta (USD / m²)\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nBarrio\nAvisos\nMediana (USD/m²)\nIQR (USD/m²)\nP25 - P75 (USD/m²)\n\n\n\n\nAlberdi\n29\nUS$ 3.500,00\nUS$ 1.359,94\nUS$ 2.589,04 - US$ 3.948,98\n\n\nAlberto Olmedo\n141\nUS$ 3.478,22\nUS$ 1.334,12\nUS$ 2.468,80 - US$ 3.802,92\n\n\nPuerto Norte\n35\nUS$ 3.261,68\nUS$ 1.316,04\nUS$ 2.608,69 - US$ 3.924,73\n\n\nCentro\n762\nUS$ 2.111,56\nUS$ 858,64\nUS$ 1.702,88 - US$ 2.561,52\n\n\nLourdes\n88\nUS$ 2.096,39\nUS$ 519,72\nUS$ 1.907,75 - US$ 2.427,48\n\n\nMartin\n74\nUS$ 2.075,32\nUS$ 799,66\nUS$ 1.721,76 - US$ 2.521,43\n\n\nArroyito\n13\nUS$ 2.057,35\nUS$ 434,36\nUS$ 1.761,90 - US$ 2.196,26\n\n\nAbasto\n64\nUS$ 1.994,12\nUS$ 705,69\nUS$ 1.778,14 - US$ 2.483,83\n\n\nFisherton\n41\nUS$ 1.982,09\nUS$ 643,14\nUS$ 1.700,00 - US$ 2.343,14\n\n\nRepública De La Sexta\n28\nUS$ 1.589,58\nUS$ 547,32\nUS$ 1.273,03 - US$ 1.820,36\n\n\nEchesortu\n15\nUS$ 1.518,52\nUS$ 652,56\nUS$ 1.088,34 - US$ 1.740,91\n\n\nLuis Agote\n19\nUS$ 1.500,00\nUS$ 446,49\nUS$ 1.153,90 - US$ 1.600,38\n\n\n\n\n\n\n Nota metodológica: Relevamiento estadístico independiente elaborado por Marcos Esteban Leguizamón a partir de valores de oferta pública en portales inmobiliarios de Rosario. Los valores expresados corresponden a precios de publicación y no constituyen operaciones cerradas."
   }
 ]

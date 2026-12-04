@@ -5,14 +5,29 @@ project:
 website:
   title: "Observatorio Inmobiliario Rosario"
   navbar:
+    background: "#0f2942"
+    foreground: "#ffffff"
     left:
       - href: index.qmd
         text: Informe Mensual
+      - text: "Mapa de Barrios"
+        href: "#mapa-interactivo-de-rosario"
+      - text: "Alquileres"
+        href: "#mercado-de-alquileres-ars"
+      - text: "Ventas"
+        href: "#mercado-de-venta-usd-m²"
+    right:
+      - icon: github
+        href: https://github.com/MarcosLeguizamon97
+        aria-label: GitHub
+      - icon: envelope
+        href: mailto:marcosleguizamon97@gmail.com
+        aria-label: Contacto
 
 format:
   html:
-    theme: cosmo
+    theme: flatly
     toc: true
-    toc-title: "Contenido"
-    code-fold: true
+    toc-title: "Secciones"
+    toc-location: left
     embed-resources: true

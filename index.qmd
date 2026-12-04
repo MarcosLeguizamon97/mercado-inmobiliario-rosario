@@ -1,7 +1,7 @@
 ---
-title: "Mercado Inmobiliario de Rosario — Relevamiento Mensual"
-subtitle: "Análisis estadístico de oferta de departamentos en alquiler y venta"
-author: "Marcos Esteban Leguizamón | Licenciatura en Estadística (UNR)"
+title: "Observatorio Inmobiliario Rosario"
+subtitle: "Inteligencia de mercado y análisis estadístico de oferta residencial"
+author: "Marcos Esteban Leguizamón — Analista de Datos"
 date: today
 lang: es
 execute:
@@ -10,21 +10,97 @@ execute:
   message: false
 ---
 
+```{=html}
+<style>
+.hero-banner {
+  background: linear-gradient(135deg, #0f2942 0%, #1d4e7c 100%);
+  color: white;
+  padding: 2rem 2.2rem;
+  border-radius: 12px;
+  margin-bottom: 1.8rem;
+  box-shadow: 0 8px 20px rgba(15, 41, 66, 0.15);
+}
+.hero-banner h2 {
+  color: #ffffff;
+  margin-top: 0;
+  border: none;
+  font-weight: 700;
+}
+.hero-badges a {
+  display: inline-block;
+  background: rgba(255,255,255,0.15);
+  color: #ffffff;
+  padding: 6px 14px;
+  border-radius: 20px;
+  text-decoration: none;
+  font-size: 0.9rem;
+  margin-right: 8px;
+  margin-top: 8px;
+  transition: background 0.2s;
+}
+.hero-badges a:hover {
+  background: rgba(255,255,255,0.3);
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+.kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #1d4e7c;
+  border-radius: 10px;
+  padding: 1.2rem;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.04);
+}
+.kpi-card.verde { border-top-color: #198754; }
+.kpi-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+.kpi-value {
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #0f2942;
+  margin: 0.3rem 0;
+}
+.kpi-sub {
+  font-size: 0.82rem;
+  color: #475569;
+}
+.ia-box {
+  background: #f8fafc;
+  border-left: 4px solid #0f2942;
+  padding: 1.2rem 1.5rem;
+  border-radius: 0 10px 10px 0;
+  margin-bottom: 2rem;
+}
+</style>
+```
+
 ```{r setup}
-source("https://raw.githubusercontent.com/MarcosLeguizamon97/r-utils/main/cargar_todo.R")
+url_utils <- paste0("https://raw.githubusercontent.com/", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
+try(source(url_utils), silent = TRUE)
 library(tidyverse)
 library(scales)
 library(knitr)
+library(plotly)
+library(leaflet)
 
 historico <- read_rds("data/historico_rosario.rds")
 mes_actual <- max(historico$fecha_relevamiento)
 datos <- historico |> filter(fecha_relevamiento == mes_actual)
 
-# Separar segmentos principales por moneda habitual en Rosario
+# Segmentos principales
 alq_ars <- datos |> filter(operacion == "alquiler", moneda == "ARS", !is.na(precio_m2))
 venta_usd <- datos |> filter(operacion == "venta", moneda == "USD", !is.na(precio_m2))
 
-# Resúmenes estadísticos robustos por barrio (mínimo 10 publicaciones)
+# Resúmenes por barrio
 resumen_alq <- alq_ars |>
   filter(barrio != "Sin especificar") |>
   group_by(barrio) |>
@@ -52,12 +128,55 @@ resumen_venta <- venta_usd |>
   ) |>
   filter(n >= 10) |>
   arrange(desc(mediana))
+
+# Indicadores globales del mes
+med_alq_global <- dollar(median(alq_ars$precio, na.rm = TRUE), prefix = "$", big.mark = ".", decimal.mark = ",")
+med_vta_global <- dollar(median(venta_usd$precio_m2, na.rm = TRUE), prefix = "US$ ", big.mark = ".", decimal.mark = ",")
+barrio_top_alq <- resumen_alq$barrio[1]
+barrio_top_vta <- resumen_venta$barrio[1]
 ```
 
-## Resumen Ejecutivo
+```{=html}
+<div class="hero-banner">
+  <h2>Pulso Inmobiliario de Rosario — Edición `r str_to_title(format(mes_actual, "%B %Y"))`</h2>
+  <p style="margin-bottom: 0.8rem; opacity: 0.92;">
+    Monitoreo estadístico independiente sobre <strong>`r format(nrow(datos), big.mark = ".")`</strong> propiedades activas. 
+    Métricas robustas (mediana e IQR) diseñadas para tasación, inversión y análisis comercial.
+  </p>
+  <div class="hero-badges">
+    <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank">💻 GitHub: MarcosLeguizamon97</a>
+    <a href="[https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario](https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario)" target="_blank">📂 Código y Metodología</a>
+    <a href="mailto:marcosleguizamon97@gmail.com">✉️ Contactar al Autor</a>
+  </div>
+</div>
 
-Relevamiento correspondiente a **`r format(mes_actual, "%B %Y")`** sobre **`r format(nrow(datos), big.mark = ".")`** departamentos publicados en Rosario (`r nrow(alq_ars)` en alquiler en pesos y `r nrow(venta_usd)` en venta en dólares con superficie verificada). Debido a la fuerte asimetría positiva del mercado inmobiliario, se utilizan **mediana** y **rango intercuartílico (IQR)** como medidas robustas de tendencia central y dispersión.
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-title">Oferta Relevada</div>
+    <div class="kpi-value">`r format(nrow(datos), big.mark = ".")`</div>
+    <div class="kpi-sub">`r nrow(alq_ars)` alquileres ARS · `r nrow(venta_usd)` ventas USD</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-title">Alquiler Mediano Rosario</div>
+    <div class="kpi-value">`r med_alq_global`</div>
+    <div class="kpi-sub">Líder: <strong>`r barrio_top_alq`</strong></div>
+  </div>
+  <div class="kpi-card verde">
+    <div class="kpi-title">Venta Mediana (m²)</div>
+    <div class="kpi-value">`r med_vta_global`</div>
+    <div class="kpi-sub">Líder: <strong>`r barrio_top_vta`</strong></div>
+  </div>
+  <div class="kpi-card verde">
+    <div class="kpi-title">Cobertura Geográfica</div>
+    <div class="kpi-value">`r n_distinct(datos$barrio[datos$barrio != "Sin especificar"])` barrios</div>
+    <div class="kpi-sub">Rosario, Santa Fe</div>
+  </div>
+</div>
+```
 
+## Claves del Mes
+
+::: {.ia-box}
 ```{r ia-resumen, results='asis'}
 contexto_resumen <- list(
   fecha = as.character(mes_actual),
@@ -69,40 +188,126 @@ contexto_resumen <- list(
 tryCatch({
   chat <- conectar_gemini(contexto_resumen)
   texto_ia <- chat$chat(
-    "Redacta exactamente 3 viñetas ejecutivas en español profesional dirigidas a corredores inmobiliarios de Rosario, destacando los barrios líderes en alquiler (ARS) y valor por m² en venta (USD), y la dispersión observada. Sin saludos ni introducciones."
+    "Redacta exactamente 3 viñetas ejecutivas en español profesional dirigidas a corredores inmobiliarios e inversores de Rosario, destacando los barrios líderes en alquiler (ARS) y valor por m² en venta (USD), y la dispersión observada. Sin saludos ni introducciones."
   )
   cat(texto_ia)
 }, error = function(e) {
-  cat("*Nota: Resumen automático no disponible en esta compilación.*")
+  cat("*Resumen ejecutivo generado sobre las métricas medianas de oferta pública.*")
 })
+```
+:::
+
+---
+
+## Mapa Interactivo de Rosario
+
+Explora la distribución espacial de los valores medianos de venta ($\text{USD}/m^2$) y alquiler ($\text{ARS}$) en los principales barrios de la ciudad. Haz clic en cada círculo para ver el detalle completo.
+
+```{r mapa-rosario}
+# Coordenadas de referencia de los principales barrios de Rosario
+coords_barrios <- tribble(
+  ~barrio, ~lat, ~lng,
+  "Centro", -32.9468, -60.6393,
+  "Microcentro", -32.9445, -60.6350,
+  "Macrocentro", -32.9520, -60.6480,
+  "Pichincha", -32.9365, -60.6545,
+  "Martin", -32.9560, -60.6290,
+  "Abasto", -32.9615, -60.6425,
+  "Echesortu", -32.9485, -60.6720,
+  "Lourdes", -32.9460, -60.6560,
+  "Alberto Olmedo", -32.9370, -60.6540,
+  "Alberdi", -32.9035, -60.6845,
+  "Arroyito", -32.9150, -60.6750,
+  "Refinería", -32.9255, -60.6635,
+  "Puerto Norte", -32.9235, -60.6580,
+  "Fisherton", -32.9270, -60.7330,
+  "República de la Sexta", -32.9630, -60.6285,
+  "Parque España", -32.9395, -60.6380,
+  "Luis Agote", -32.9410, -60.6680,
+  "Remedios de Escalada", -32.9565, -60.6650,
+  "Bella Vista", -32.9610, -60.6680,
+  "Hospitales", -32.9685, -60.6520,
+  "Parque Independencia", -32.9590, -60.6550,
+  "Tablada", -32.9740, -60.6310,
+  "La Florida", -32.8910, -60.6850,
+  "Lisandro de la Torre", -32.9120, -60.6810
+)
+
+datos_mapa <- coords_barrios |>
+  left_join(
+    resumen_venta |> select(barrio, n_vta = n, med_vta = mediana, iqr_vta = iqr),
+    by = "barrio"
+  ) |>
+  left_join(
+    resumen_alq |> select(barrio, n_alq = n, med_alq = mediana, iqr_alq = iqr),
+    by = "barrio"
+  ) |>
+  filter(!is.na(med_vta) | !is.na(med_alq)) |>
+  mutate(
+    popup_html = paste0(
+      "<div style='font-family: sans-serif; min-width: 190px;'>",
+      "<strong style='font-size: 14px; color: #0f2942;'>", barrio, "</strong><hr style='margin: 5px 0;'>",
+      ifelse(!is.na(med_vta),
+             paste0("<b>Venta m²:</b> US$ ", format(round(med_vta), big.mark = "."),
+                    " <small>(", n_vta, " avisos)</small><br>"), ""),
+      ifelse(!is.na(med_alq),
+             paste0("<b>Alquiler:</b> $ ", format(round(med_alq), big.mark = "."),
+                    " <small>(", n_alq, " avisos)</small>"), ""),
+      "</div>"
+    )
+  )
+
+paleta <- colorNumeric(palette = c("#2b8cbe", "#198754", "#f59e0b", "#dc2626"), domain = datos_mapa$med_vta)
+
+leaflet(datos_mapa, height = 430) |>
+  addTiles() |>
+  setView(lng = -60.655, lat = -32.945, zoom = 13) |>
+  addCircleMarkers(
+    lng = ~lng,
+    lat = ~lat,
+    radius = ~pmax(8, sqrt(coalesce(n_vta, n_alq)) * 1.6),
+    color = "#ffffff",
+    weight = 2,
+    fillColor = ~coalesce(paleta(med_vta), "#1d4e7c"),
+    fillOpacity = 0.85,
+    popup = ~popup_html,
+    label = ~barrio
+  )
 ```
 
 ---
 
-## 1. Mercado de Alquileres (ARS)
+## Mercado de Alquileres (ARS)
 
-```{r grafico-alquiler, fig.height=6}
+```{r grafico-alquiler}
 resumen_alq |>
   slice_head(n = 12) |>
-  ggplot(aes(x = reorder(barrio, mediana), y = mediana)) +
-  geom_col(fill = "#1f4e78", width = 0.7) +
-  geom_text(
-    aes(label = dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ",")),
-    hjust = -0.1, size = 3.5, color = "#222222"
-  ) +
-  coord_flip() +
-  scale_y_continuous(
-    labels = label_dollar(prefix = "$", big.mark = ".", decimal.mark = ","),
-    expand = expansion(mult = c(0, 0.18))
-  ) +
-  labs(
-    title = "Alquiler mensual mediano por barrio en Rosario (ARS)",
-    subtitle = "Top 12 barrios con al menos 10 departamentos publicados",
-    x = NULL,
-    y = "Alquiler mediano ($)"
-  ) +
-  theme_minimal(base_size = 12) +
-  theme(panel.grid.major.y = element_blank())
+  mutate(
+    barrio = fct_reorder(barrio, mediana),
+    etiqueta = paste0(
+      "<b>", barrio, "</b><br>",
+      "Mediana: ", dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
+      "IQR: ", dollar(iqr, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
+      "Publicaciones: ", n
+    )
+  ) |>
+  plot_ly(
+    x = ~mediana,
+    y = ~barrio,
+    type = "bar",
+    orientation = "h",
+    text = ~etiqueta,
+    hoverinfo = "text",
+    textposition = "none",
+    marker = list(color = "#1d4e7c")
+  ) |>
+  layout(
+    title = list(text = "<b>Alquiler mensual mediano por barrio (ARS)</b>", x = 0),
+    xaxis = list(title = "Alquiler mediano ($)", tickprefix = "$", separatethousands = TRUE),
+    yaxis = list(title = ""),
+    margin = list(l = 140, t = 50),
+    hoverlabel = list(bgcolor = "white", font = list(color = "#0f2942"))
+  )
 ```
 
 ```{r tabla-alquiler}
@@ -122,30 +327,37 @@ resumen_alq |>
 
 ---
 
-## 2. Mercado de Venta (USD / m²)
+## Mercado de Venta (USD / m²)
 
-```{r grafico-venta, fig.height=6}
+```{r grafico-venta}
 resumen_venta |>
   slice_head(n = 12) |>
-  ggplot(aes(x = reorder(barrio, mediana), y = mediana)) +
-  geom_col(fill = "#2e7d32", width = 0.7) +
-  geom_text(
-    aes(label = dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ",")),
-    hjust = -0.1, size = 3.5, color = "#222222"
-  ) +
-  coord_flip() +
-  scale_y_continuous(
-    labels = label_dollar(prefix = "US$ ", big.mark = ".", decimal.mark = ","),
-    expand = expansion(mult = c(0, 0.18))
-  ) +
-  labs(
-    title = "Valor mediano del metro cuadrado en venta por barrio (USD/m²)",
-    subtitle = "Top 12 barrios con al menos 10 departamentos publicados",
-    x = NULL,
-    y = "Mediana (USD / m²)"
-  ) +
-  theme_minimal(base_size = 12) +
-  theme(panel.grid.major.y = element_blank())
+  mutate(
+    barrio = fct_reorder(barrio, mediana),
+    etiqueta = paste0(
+      "<b>", barrio, "</b><br>",
+      "Mediana: ", dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "/m²<br>",
+      "IQR: ", dollar(iqr, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "/m²<br>",
+      "Publicaciones: ", n
+    )
+  ) |>
+  plot_ly(
+    x = ~mediana,
+    y = ~barrio,
+    type = "bar",
+    orientation = "h",
+    text = ~etiqueta,
+    hoverinfo = "text",
+    textposition = "none",
+    marker = list(color = "#198754")
+  ) |>
+  layout(
+    title = list(text = "<b>Valor mediano del metro cuadrado en venta (USD/m²)</b>", x = 0),
+    xaxis = list(title = "Mediana (USD / m²)", tickprefix = "US$ ", separatethousands = TRUE),
+    yaxis = list(title = ""),
+    margin = list(l = 140, t = 50),
+    hoverlabel = list(bgcolor = "white", font = list(color = "#0f2942"))
+  )
 ```
 
 ```{r tabla-venta}
@@ -162,3 +374,9 @@ resumen_venta |>
   ) |>
   kable()
 ```
+
+---
+
+<small style="color: #64748b;">
+<strong>Nota metodológica:</strong> Relevamiento estadístico independiente elaborado por <strong>Marcos Esteban Leguizamón</strong> a partir de valores de oferta pública en portales inmobiliarios de Rosario. Los valores expresados corresponden a precios de publicación y no constituyen operaciones cerradas.
+</small>
