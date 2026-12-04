@@ -1,0 +1,164 @@
+---
+title: "Mercado Inmobiliario de Rosario — Relevamiento Mensual"
+subtitle: "Análisis estadístico de oferta de departamentos en alquiler y venta"
+author: "Marcos Esteban Leguizamón | Licenciatura en Estadística (UNR)"
+date: today
+lang: es
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+source("https://raw.githubusercontent.com/MarcosLeguizamon97/r-utils/main/cargar_todo.R")
+library(tidyverse)
+library(scales)
+library(knitr)
+
+historico <- read_rds("data/historico_rosario.rds")
+mes_actual <- max(historico$fecha_relevamiento)
+datos <- historico |> filter(fecha_relevamiento == mes_actual)
+
+# Separar segmentos principales por moneda habitual en Rosario
+alq_ars <- datos |> filter(operacion == "alquiler", moneda == "ARS", !is.na(precio_m2))
+venta_usd <- datos |> filter(operacion == "venta", moneda == "USD", !is.na(precio_m2))
+
+# Resúmenes estadísticos robustos por barrio (mínimo 10 publicaciones)
+resumen_alq <- alq_ars |>
+  filter(barrio != "Sin especificar") |>
+  group_by(barrio) |>
+  summarise(
+    n = n(),
+    q25 = quantile(precio, 0.25, na.rm = TRUE),
+    mediana = median(precio, na.rm = TRUE),
+    q75 = quantile(precio, 0.75, na.rm = TRUE),
+    iqr = IQR(precio, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  filter(n >= 10) |>
+  arrange(desc(mediana))
+
+resumen_venta <- venta_usd |>
+  filter(barrio != "Sin especificar") |>
+  group_by(barrio) |>
+  summarise(
+    n = n(),
+    q25 = quantile(precio_m2, 0.25, na.rm = TRUE),
+    mediana = median(precio_m2, na.rm = TRUE),
+    q75 = quantile(precio_m2, 0.75, na.rm = TRUE),
+    iqr = IQR(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  filter(n >= 10) |>
+  arrange(desc(mediana))
+```
+
+## Resumen Ejecutivo
+
+Relevamiento correspondiente a **`r format(mes_actual, "%B %Y")`** sobre **`r format(nrow(datos), big.mark = ".")`** departamentos publicados en Rosario (`r nrow(alq_ars)` en alquiler en pesos y `r nrow(venta_usd)` en venta en dólares con superficie verificada). Debido a la fuerte asimetría positiva del mercado inmobiliario, se utilizan **mediana** y **rango intercuartílico (IQR)** como medidas robustas de tendencia central y dispersión.
+
+```{r ia-resumen, results='asis'}
+contexto_resumen <- list(
+  fecha = as.character(mes_actual),
+  total_avisos = nrow(datos),
+  top_barrios_alquiler_ars = head(resumen_alq, 8),
+  top_barrios_venta_usd_m2 = head(resumen_venta, 8)
+)
+
+tryCatch({
+  chat <- conectar_gemini(contexto_resumen)
+  texto_ia <- chat$chat(
+    "Redacta exactamente 3 viñetas ejecutivas en español profesional dirigidas a corredores inmobiliarios de Rosario, destacando los barrios líderes en alquiler (ARS) y valor por m² en venta (USD), y la dispersión observada. Sin saludos ni introducciones."
+  )
+  cat(texto_ia)
+}, error = function(e) {
+  cat("*Nota: Resumen automático no disponible en esta compilación.*")
+})
+```
+
+---
+
+## 1. Mercado de Alquileres (ARS)
+
+```{r grafico-alquiler, fig.height=6}
+resumen_alq |>
+  slice_head(n = 12) |>
+  ggplot(aes(x = reorder(barrio, mediana), y = mediana)) +
+  geom_col(fill = "#1f4e78", width = 0.7) +
+  geom_text(
+    aes(label = dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ",")),
+    hjust = -0.1, size = 3.5, color = "#222222"
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = label_dollar(prefix = "$", big.mark = ".", decimal.mark = ","),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  labs(
+    title = "Alquiler mensual mediano por barrio en Rosario (ARS)",
+    subtitle = "Top 12 barrios con al menos 10 departamentos publicados",
+    x = NULL,
+    y = "Alquiler mediano ($)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.major.y = element_blank())
+```
+
+```{r tabla-alquiler}
+resumen_alq |>
+  transmute(
+    Barrio = barrio,
+    Avisos = n,
+    `Mediana ($)` = dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ","),
+    `IQR ($)` = dollar(iqr, prefix = "$", big.mark = ".", decimal.mark = ","),
+    `P25 - P75 ($)` = paste0(
+      dollar(q25, prefix = "$", big.mark = ".", decimal.mark = ","), " - ",
+      dollar(q75, prefix = "$", big.mark = ".", decimal.mark = ",")
+    )
+  ) |>
+  kable()
+```
+
+---
+
+## 2. Mercado de Venta (USD / m²)
+
+```{r grafico-venta, fig.height=6}
+resumen_venta |>
+  slice_head(n = 12) |>
+  ggplot(aes(x = reorder(barrio, mediana), y = mediana)) +
+  geom_col(fill = "#2e7d32", width = 0.7) +
+  geom_text(
+    aes(label = dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ",")),
+    hjust = -0.1, size = 3.5, color = "#222222"
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = label_dollar(prefix = "US$ ", big.mark = ".", decimal.mark = ","),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  labs(
+    title = "Valor mediano del metro cuadrado en venta por barrio (USD/m²)",
+    subtitle = "Top 12 barrios con al menos 10 departamentos publicados",
+    x = NULL,
+    y = "Mediana (USD / m²)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.major.y = element_blank())
+```
+
+```{r tabla-venta}
+resumen_venta |>
+  transmute(
+    Barrio = barrio,
+    Avisos = n,
+    `Mediana (USD/m²)` = dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
+    `IQR (USD/m²)` = dollar(iqr, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
+    `P25 - P75 (USD/m²)` = paste0(
+      dollar(q25, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " - ",
+      dollar(q75, prefix = "US$ ", big.mark = ".", decimal.mark = ",")
+    )
+  ) |>
+  kable()
+```
