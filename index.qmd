@@ -260,8 +260,8 @@ datos_mapa <- coords_barrios |>
 paleta <- colorNumeric(palette = c("#2b8cbe", "#198754", "#f59e0b", "#dc2626"), domain = datos_mapa$med_vta)
 
 leaflet(datos_mapa, height = 430) |>
-  addTiles() |>
-  setView(lng = -60.655, lat = -32.945, zoom = 13) |>
+addProviderTiles(providers$Esri.WorldGrayCanvas) |>
+   setView(lng = -60.655, lat = -32.945, zoom = 13) |>
   addCircleMarkers(
     lng = ~lng,
     lat = ~lat,
