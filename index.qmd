@@ -12,24 +12,28 @@ execute:
 
 ```{=html}
 <style>
+body {
+  background-color: #F8FAFC;
+  color: #0F2942;
+}
 .hero-banner {
-  background: linear-gradient(135deg, #0f2942 0%, #1d4e7c 100%);
-  color: white;
+  background: linear-gradient(135deg, #0F2942 0%, #1E3A8A 100%);
+  color: #FFFFFF;
   padding: 2rem 2.2rem;
   border-radius: 12px;
   margin-bottom: 1.8rem;
   box-shadow: 0 8px 20px rgba(15, 41, 66, 0.15);
 }
 .hero-banner h2 {
-  color: #ffffff;
+  color: #FFFFFF;
   margin-top: 0;
   border: none;
   font-weight: 700;
 }
 .hero-badges a {
   display: inline-block;
-  background: rgba(255,255,255,0.15);
-  color: #ffffff;
+  background: rgba(255,255,255,0.14);
+  color: #FFFFFF;
   padding: 6px 14px;
   border-radius: 20px;
   text-decoration: none;
@@ -39,7 +43,7 @@ execute:
   transition: background 0.2s;
 }
 .hero-badges a:hover {
-  background: rgba(255,255,255,0.3);
+  background: rgba(255,255,255,0.28);
 }
 .kpi-grid {
   display: grid;
@@ -48,44 +52,60 @@ execute:
   margin-bottom: 2rem;
 }
 .kpi-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-top: 4px solid #1d4e7c;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-top: 4px solid #0F2942;
   border-radius: 10px;
   padding: 1.2rem;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.04);
+  box-shadow: 0 4px 10px rgba(15, 41, 66, 0.04);
 }
-.kpi-card.verde { border-top-color: #198754; }
+.kpi-card.alquiler { border-top-color: #2563EB; }
+.kpi-card.venta { border-top-color: #059669; }
+.kpi-card.acento { border-top-color: #D97706; }
 .kpi-title {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: #64748b;
-  font-weight: 600;
+  color: #64748B;
+  font-weight: 700;
 }
 .kpi-value {
   font-size: 1.65rem;
   font-weight: 800;
-  color: #0f2942;
+  color: #0F2942;
   margin: 0.3rem 0;
 }
+.kpi-value.alquiler-txt { color: #2563EB; }
+.kpi-value.venta-txt { color: #059669; }
 .kpi-sub {
   font-size: 0.82rem;
   color: #475569;
 }
 .ia-box {
-  background: #f8fafc;
-  border-left: 4px solid #0f2942;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-left: 4px solid #D97706;
   padding: 1.2rem 1.5rem;
   border-radius: 0 10px 10px 0;
   margin-bottom: 2rem;
 }
+.badge-cat {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-right: 6px;
+}
+.badge-alq { background: #DBEAFE; color: #1E3A8A; }
+.badge-vta { background: #D1FAE5; color: #065F46; }
 </style>
 ```
 
 ```{r setup}
-url_utils <- paste0("https://raw.githubusercontent.com/", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
+url_utils <- paste0("[https://raw.githubusercontent.com/](https://raw.githubusercontent.com/)", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
 try(source(url_utils), silent = TRUE)
+
 library(tidyverse)
 library(scales)
 library(knitr)
@@ -96,38 +116,47 @@ historico <- read_rds("data/historico_rosario.rds")
 mes_actual <- max(historico$fecha_relevamiento)
 datos <- historico |> filter(fecha_relevamiento == mes_actual)
 
-# Segmentos principales
-alq_ars <- datos |> filter(operacion == "alquiler", moneda == "ARS", !is.na(precio_m2))
+# Intervalo de confianza 95% mediante Bootstrap no paramétrico (válido ante asimetría)
+ic95_bootstrap <- function(x, n_boot = 1000) {
+  x <- x[!is.na(x)]
+  if (length(x) < 5) return(c(NA_real_, NA_real_))
+  set.seed(123)
+  medias_boot <- replicate(n_boot, mean(sample(x, replace = TRUE)))
+  as.numeric(quantile(medias_boot, probs = c(0.025, 0.975), names = FALSE))
+}
+
+# Función general de métricas estadísticas por barrio
+calcular_metricas_barrio <- function(df, var_objetivo, min_n = 10) {
+  df |>
+    filter(barrio != "Sin especificar", !is.na(.data[[var_objetivo]])) |>
+    group_by(barrio) |>
+    summarise(
+      n = n(),
+      minimo = min(.data[[var_objetivo]], na.rm = TRUE),
+      q25 = quantile(.data[[var_objetivo]], 0.25, na.rm = TRUE),
+      mediana = median(.data[[var_objetivo]], na.rm = TRUE),
+      media = mean(.data[[var_objetivo]], na.rm = TRUE),
+      ic = list(ic95_bootstrap(.data[[var_objetivo]])),
+      q75 = quantile(.data[[var_objetivo]], 0.75, na.rm = TRUE),
+      maximo = max(.data[[var_objetivo]], na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    filter(n >= min_n) |>
+    mutate(
+      ic_inf = map_dbl(ic, 1),
+      ic_sup = map_dbl(ic, 2)
+    ) |>
+    select(-ic) |>
+    arrange(desc(mediana))
+}
+
+# Universos analíticos (alquiler total no exige m2; venta se analiza por USD/m2)
+alq_ars <- datos |> filter(operacion == "alquiler", moneda == "ARS", !is.na(precio))
 venta_usd <- datos |> filter(operacion == "venta", moneda == "USD", !is.na(precio_m2))
 
 # Resúmenes por barrio
-resumen_alq <- alq_ars |>
-  filter(barrio != "Sin especificar") |>
-  group_by(barrio) |>
-  summarise(
-    n = n(),
-    q25 = quantile(precio, 0.25, na.rm = TRUE),
-    mediana = median(precio, na.rm = TRUE),
-    q75 = quantile(precio, 0.75, na.rm = TRUE),
-    iqr = IQR(precio, na.rm = TRUE),
-    .groups = "drop"
-  ) |>
-  filter(n >= 10) |>
-  arrange(desc(mediana))
-
-resumen_venta <- venta_usd |>
-  filter(barrio != "Sin especificar") |>
-  group_by(barrio) |>
-  summarise(
-    n = n(),
-    q25 = quantile(precio_m2, 0.25, na.rm = TRUE),
-    mediana = median(precio_m2, na.rm = TRUE),
-    q75 = quantile(precio_m2, 0.75, na.rm = TRUE),
-    iqr = IQR(precio_m2, na.rm = TRUE),
-    .groups = "drop"
-  ) |>
-  filter(n >= 10) |>
-  arrange(desc(mediana))
+resumen_alq <- calcular_metricas_barrio(alq_ars, "precio", min_n = 10)
+resumen_venta <- calcular_metricas_barrio(venta_usd, "precio_m2", min_n = 10)
 
 # Indicadores globales del mes
 med_alq_global <- dollar(median(alq_ars$precio, na.rm = TRUE), prefix = "$", big.mark = ".", decimal.mark = ",")
@@ -140,8 +169,8 @@ barrio_top_vta <- resumen_venta$barrio[1]
 <div class="hero-banner">
   <h2>Pulso Inmobiliario de Rosario — Edición `r str_to_title(format(mes_actual, "%B %Y"))`</h2>
   <p style="margin-bottom: 0.8rem; opacity: 0.92;">
-    Monitoreo estadístico independiente sobre <strong>`r format(nrow(datos), big.mark = ".")`</strong> propiedades activas. 
-    Métricas robustas (mediana e IQR) diseñadas para tasación, inversión y análisis comercial.
+    Monitoreo estadístico independiente sobre <strong>`r format(nrow(datos), big.mark = ".", decimal.mark = ",")`</strong> propiedades activas. 
+    Estimadores robustos (mediana, media con IC 95% y rangos de mercado) diseñados para tasación, inversión y análisis comercial.
   </p>
   <div class="hero-badges">
     <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank">💻 GitHub: MarcosLeguizamon97</a>
@@ -153,20 +182,23 @@ barrio_top_vta <- resumen_venta$barrio[1]
 <div class="kpi-grid">
   <div class="kpi-card">
     <div class="kpi-title">Oferta Relevada</div>
-    <div class="kpi-value">`r format(nrow(datos), big.mark = ".")`</div>
-    <div class="kpi-sub">`r nrow(alq_ars)` alquileres ARS · `r nrow(venta_usd)` ventas USD</div>
+    <div class="kpi-value">`r format(nrow(datos), big.mark = ".", decimal.mark = ",")`</div>
+    <div class="kpi-sub">
+      <span class="badge-cat badge-alq">`r nrow(alq_ars)` alq.</span>
+      <span class="badge-cat badge-vta">`r nrow(venta_usd)` vta.</span>
+    </div>
   </div>
-  <div class="kpi-card">
-    <div class="kpi-title">Alquiler Mediano Rosario</div>
-    <div class="kpi-value">`r med_alq_global`</div>
+  <div class="kpi-card alquiler">
+    <div class="kpi-title">Alquiler Mediano (ARS)</div>
+    <div class="kpi-value alquiler-txt">`r med_alq_global`</div>
     <div class="kpi-sub">Líder: <strong>`r barrio_top_alq`</strong></div>
   </div>
-  <div class="kpi-card verde">
-    <div class="kpi-title">Venta Mediana (m²)</div>
-    <div class="kpi-value">`r med_vta_global`</div>
+  <div class="kpi-card venta">
+    <div class="kpi-title">Venta Mediana (USD/m²)</div>
+    <div class="kpi-value venta-txt">`r med_vta_global`</div>
     <div class="kpi-sub">Líder: <strong>`r barrio_top_vta`</strong></div>
   </div>
-  <div class="kpi-card verde">
+  <div class="kpi-card acento">
     <div class="kpi-title">Cobertura Geográfica</div>
     <div class="kpi-value">`r n_distinct(datos$barrio[datos$barrio != "Sin especificar"])` barrios</div>
     <div class="kpi-sub">Rosario, Santa Fe</div>
@@ -188,11 +220,11 @@ contexto_resumen <- list(
 tryCatch({
   chat <- conectar_gemini(contexto_resumen)
   texto_ia <- chat$chat(
-    "Redacta exactamente 3 viñetas ejecutivas en español profesional dirigidas a corredores inmobiliarios e inversores de Rosario, destacando los barrios líderes en alquiler (ARS) y valor por m² en venta (USD), y la dispersión observada. Sin saludos ni introducciones."
+    "Redacta exactamente 3 viñetas ejecutivas en español profesional dirigidas a corredores inmobiliarios e inversores de Rosario, destacando los barrios líderes en alquiler (ARS) y valor por m² en venta (USD), comparando mediana y promedio cuando haya asimetría. Sin saludos ni introducciones."
   )
   cat(texto_ia)
 }, error = function(e) {
-  cat("*Resumen ejecutivo generado sobre las métricas medianas de oferta pública.*")
+  cat("*Resumen ejecutivo generado sobre las métricas medianas y promedios de oferta pública.*")
 })
 ```
 :::
@@ -201,10 +233,9 @@ tryCatch({
 
 ## Mapa Interactivo de Rosario
 
-Explora la distribución espacial de los valores medianos de venta ($\text{USD}/m^2$) y alquiler ($\text{ARS}$) en los principales barrios de la ciudad. Haz clic en cada círculo para ver el detalle completo.
+Explora la distribución espacial de los valores de <span class="badge-cat badge-vta">Venta (USD/m²)</span> y <span class="badge-cat badge-alq">Alquiler (ARS)</span> en los principales barrios de la ciudad. La intensidad del verde refleja el valor mediano por m² en venta y el tamaño del círculo representa el volumen de publicaciones.
 
 ```{r mapa-rosario}
-# Coordenadas de referencia de los principales barrios de Rosario
 coords_barrios <- tribble(
   ~barrio, ~lat, ~lng,
   "Centro", -32.9468, -60.6393,
@@ -235,43 +266,59 @@ coords_barrios <- tribble(
 
 datos_mapa <- coords_barrios |>
   left_join(
-    resumen_venta |> select(barrio, n_vta = n, med_vta = mediana, iqr_vta = iqr),
+    resumen_venta |> select(barrio, n_vta = n, med_vta = mediana, media_vta = media),
     by = "barrio"
   ) |>
   left_join(
-    resumen_alq |> select(barrio, n_alq = n, med_alq = mediana, iqr_alq = iqr),
+    resumen_alq |> select(barrio, n_alq = n, med_alq = mediana, media_alq = media),
     by = "barrio"
   ) |>
   filter(!is.na(med_vta) | !is.na(med_alq)) |>
   mutate(
     popup_html = paste0(
-      "<div style='font-family: sans-serif; min-width: 190px;'>",
-      "<strong style='font-size: 14px; color: #0f2942;'>", barrio, "</strong><hr style='margin: 5px 0;'>",
+      "<div style='font-family: sans-serif; min-width: 220px;'>",
+      "<strong style='font-size: 14px; color: #0F2942;'>", barrio, "</strong>",
+      "<hr style='margin: 5px 0; border-color: #E2E8F0;'>",
       ifelse(!is.na(med_vta),
-             paste0("<b>Venta m²:</b> US$ ", format(round(med_vta), big.mark = "."),
-                    " <small>(", n_vta, " avisos)</small><br>"), ""),
+             paste0("<span style='color: #059669; font-weight: 700;'>● Venta m²:</span> US$ ",
+                    format(round(med_vta), big.mark = ".", decimal.mark = ","),
+                    " <small style='color: #64748B;'>(Prom: US$ ",
+                    format(round(media_vta), big.mark = ".", decimal.mark = ","), " · ", n_vta, " avisos)</small><br>"), ""),
       ifelse(!is.na(med_alq),
-             paste0("<b>Alquiler:</b> $ ", format(round(med_alq), big.mark = "."),
-                    " <small>(", n_alq, " avisos)</small>"), ""),
+             paste0("<span style='color: #2563EB; font-weight: 700;'>● Alquiler:</span> $ ",
+                    format(round(med_alq), big.mark = ".", decimal.mark = ","),
+                    " <small style='color: #64748B;'>(Prom: $ ",
+                    format(round(media_alq), big.mark = ".", decimal.mark = ","), " · ", n_alq, " avisos)</small>"), ""),
       "</div>"
     )
   )
 
-paleta <- colorNumeric(palette = c("#2b8cbe", "#198754", "#f59e0b", "#dc2626"), domain = datos_mapa$med_vta)
+paleta_venta <- colorNumeric(
+  palette = c("#A7F3D0", "#34D399", "#059669", "#065F46"),
+  domain = datos_mapa$med_vta
+)
 
-leaflet(datos_mapa, height = 430) |>
-addProviderTiles(providers$Esri.WorldGrayCanvas) |>
-   setView(lng = -60.655, lat = -32.945, zoom = 13) |>
+leaflet(datos_mapa, height = 450) |>
+  addProviderTiles(providers$Esri.WorldGrayCanvas) |>
+  setView(lng = -60.655, lat = -32.945, zoom = 13) |>
   addCircleMarkers(
     lng = ~lng,
     lat = ~lat,
     radius = ~pmax(8, sqrt(coalesce(n_vta, n_alq)) * 1.6),
-    color = "#ffffff",
-    weight = 2,
-    fillColor = ~coalesce(paleta(med_vta), "#1d4e7c"),
-    fillOpacity = 0.85,
+    color = "#0F2942",
+    weight = 1.5,
+    fillColor = ~coalesce(paleta_venta(med_vta), "#2563EB"),
+    fillOpacity = 0.88,
     popup = ~popup_html,
     label = ~barrio
+  ) |>
+  addLegend(
+    position = "bottomright",
+    pal = paleta_venta,
+    values = ~med_vta,
+    title = "Venta (USD/m²)",
+    labFormat = labelFormat(prefix = "US$ ", big.mark = "."),
+    opacity = 0.9
   )
 ```
 
@@ -287,7 +334,13 @@ resumen_alq |>
     etiqueta = paste0(
       "<b>", barrio, "</b><br>",
       "Mediana: ", dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
-      "IQR: ", dollar(iqr, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
+      "Media (IC 95%): ", dollar(media, prefix = "$", big.mark = ".", decimal.mark = ","),
+      " [", dollar(ic_inf, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(ic_sup, prefix = "$", big.mark = ".", decimal.mark = ","), "]<br>",
+      "Rango Central (P25–P75): ", dollar(q25, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(q75, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
+      "Mín. – Máx.: ", dollar(minimo, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(maximo, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
       "Publicaciones: ", n
     )
   ) |>
@@ -299,15 +352,19 @@ resumen_alq |>
     text = ~etiqueta,
     hoverinfo = "text",
     textposition = "none",
-    marker = list(color = "#1d4e7c")
+    marker = list(color = "#2563EB")
   ) |>
   layout(
-    title = list(text = "<b>Alquiler mensual mediano por barrio (ARS)</b>", x = 0),
-    xaxis = list(title = "Alquiler mediano ($)", tickprefix = "$", separatethousands = TRUE),
-    yaxis = list(title = ""),
+    title = list(text = "<b>Alquiler mensual mediano por barrio (ARS)</b>", font = list(color = "#0F2942"), x = 0),
+    xaxis = list(title = "Alquiler mediano ($)", tickprefix = "$", separatethousands = TRUE, gridcolor = "#E2E8F0", fixedrange = TRUE),
+    yaxis = list(title = "", fixedrange = TRUE),
+    dragmode = FALSE,
+    paper_bgcolor = "rgba(0,0,0,0)",
+    plot_bgcolor = "rgba(0,0,0,0)",
     margin = list(l = 140, t = 50),
-    hoverlabel = list(bgcolor = "white", font = list(color = "#0f2942"))
-  )
+    hoverlabel = list(bgcolor = "#FFFFFF", bordercolor = "#2563EB", font = list(color = "#0F2942"))
+  ) |>
+  config(displayModeBar = FALSE)
 ```
 
 ```{r tabla-alquiler}
@@ -316,13 +373,21 @@ resumen_alq |>
     Barrio = barrio,
     Avisos = n,
     `Mediana ($)` = dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ","),
-    `IQR ($)` = dollar(iqr, prefix = "$", big.mark = ".", decimal.mark = ","),
-    `P25 - P75 ($)` = paste0(
-      dollar(q25, prefix = "$", big.mark = ".", decimal.mark = ","), " - ",
+    `Media [IC 95%] ($)` = paste0(
+      dollar(media, prefix = "$", big.mark = ".", decimal.mark = ","), "<br><small style='color:#64748B;'>[",
+      dollar(ic_inf, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(ic_sup, prefix = "$", big.mark = ".", decimal.mark = ","), "]</small>"
+    ),
+    `Rango Central P25–P75 ($)` = paste0(
+      dollar(q25, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
       dollar(q75, prefix = "$", big.mark = ".", decimal.mark = ",")
+    ),
+    `Mín. – Máx. ($)` = paste0(
+      dollar(minimo, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(maximo, prefix = "$", big.mark = ".", decimal.mark = ",")
     )
   ) |>
-  kable()
+  kable(escape = FALSE)
 ```
 
 ---
@@ -337,7 +402,13 @@ resumen_venta |>
     etiqueta = paste0(
       "<b>", barrio, "</b><br>",
       "Mediana: ", dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "/m²<br>",
-      "IQR: ", dollar(iqr, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "/m²<br>",
+      "Media (IC 95%): ", dollar(media, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
+      " [", dollar(ic_inf, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(ic_sup, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "]<br>",
+      "Rango Central (P25–P75): ", dollar(q25, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(q75, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "<br>",
+      "Mín. – Máx.: ", dollar(minimo, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(maximo, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "<br>",
       "Publicaciones: ", n
     )
   ) |>
@@ -349,15 +420,19 @@ resumen_venta |>
     text = ~etiqueta,
     hoverinfo = "text",
     textposition = "none",
-    marker = list(color = "#198754")
+    marker = list(color = "#059669")
   ) |>
   layout(
-    title = list(text = "<b>Valor mediano del metro cuadrado en venta (USD/m²)</b>", x = 0),
-    xaxis = list(title = "Mediana (USD / m²)", tickprefix = "US$ ", separatethousands = TRUE),
-    yaxis = list(title = ""),
+    title = list(text = "<b>Valor mediano del metro cuadrado en venta (USD/m²)</b>", font = list(color = "#0F2942"), x = 0),
+    xaxis = list(title = "Mediana (USD / m²)", tickprefix = "US$ ", separatethousands = TRUE, gridcolor = "#E2E8F0", fixedrange = TRUE),
+    yaxis = list(title = "", fixedrange = TRUE),
+    dragmode = FALSE,
+    paper_bgcolor = "rgba(0,0,0,0)",
+    plot_bgcolor = "rgba(0,0,0,0)",
     margin = list(l = 140, t = 50),
-    hoverlabel = list(bgcolor = "white", font = list(color = "#0f2942"))
-  )
+    hoverlabel = list(bgcolor = "#FFFFFF", bordercolor = "#059669", font = list(color = "#0F2942"))
+  ) |>
+  config(displayModeBar = FALSE)
 ```
 
 ```{r tabla-venta}
@@ -366,17 +441,40 @@ resumen_venta |>
     Barrio = barrio,
     Avisos = n,
     `Mediana (USD/m²)` = dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
-    `IQR (USD/m²)` = dollar(iqr, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
-    `P25 - P75 (USD/m²)` = paste0(
-      dollar(q25, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " - ",
+    `Media [IC 95%] (USD/m²)` = paste0(
+      dollar(media, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "<br><small style='color:#64748B;'>[",
+      dollar(ic_inf, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(ic_sup, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "]</small>"
+    ),
+    `Rango Central P25–P75` = paste0(
+      dollar(q25, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
       dollar(q75, prefix = "US$ ", big.mark = ".", decimal.mark = ",")
+    ),
+    `Mín. – Máx.` = paste0(
+      dollar(minimo, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
+      dollar(maximo, prefix = "US$ ", big.mark = ".", decimal.mark = ",")
     )
   ) |>
-  kable()
+  kable(escape = FALSE)
 ```
 
 ---
 
-<small style="color: #64748b;">
-<strong>Nota metodológica:</strong> Relevamiento estadístico independiente elaborado por <strong>Marcos Esteban Leguizamón</strong> a partir de valores de oferta pública en portales inmobiliarios de Rosario. Los valores expresados corresponden a precios de publicación y no constituyen operaciones cerradas.
-</small>
+```{=html}
+<div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-top: 4px solid #0F2942; border-radius: 12px; padding: 1.6rem; margin-top: 2rem;">
+  <h3 style="margin-top: 0; color: #0F2942; font-size: 1.15rem;">Autoría y Contacto</h3>
+  <p style="margin-bottom: 0.8rem; color: #334155;">
+    <strong>Marcos Esteban Leguizamón</strong> — Analista de Datos y Estadística Aplicada (Rosario, Santa Fe).<br>
+    Desarrollo independiente de monitoreo cuantitativo y automatización de inteligencia de mercado inmobiliario.
+  </p>
+  <p style="margin-bottom: 1.2rem;">
+    <a href="mailto:marcosleguizamon97@gmail.com" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">✉️ marcosleguizamon97@gmail.com</a>
+    <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">💻 GitHub</a>
+    <a href="[https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario](https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario)" target="_blank" style="color: #2563EB; font-weight: 600; text-decoration: none;">📂 Repositorio del Proyecto</a>
+  </p>
+  <hr style="border-top: 1px solid #E2E8F0; margin: 1rem 0;">
+  <p style="font-size: 0.85rem; color: #64748B; margin-bottom: 0;">
+    <strong>Fuente y Metodología:</strong> Datos extraídos exclusivamente de publicaciones públicas activas de departamentos en <strong>Mercado Libre Inmuebles</strong> (incluyendo tanto inmobiliarias como dueños directos) correspondientes a la ciudad de Rosario, Santa Fe. Los valores expresados reflejan precios de oferta publicada depurados por superficie cubierta válida y no representan precios de cierre de contratos ni escrituraciones.
+  </p>
+</div>
+```
