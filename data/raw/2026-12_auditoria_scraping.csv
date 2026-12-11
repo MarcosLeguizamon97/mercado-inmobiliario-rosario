@@ -1,0 +1,132 @@
+fecha_relevamiento,operacion,barrio_filtro,slug,anuncios_publicados,paginas_recorridas,tarjetas_extraidas,anuncios_cargados,diferencia,cobertura_pct,observacion,total_general_rosario_pagina
+2026-12-11,alquiler,Inmobiliaria,inmobiliaria,893,19,895,895,-2,100.2,Completa,867
+2026-12-11,alquiler,Centro,centro,337,3,96,96,241,28.5,Parcial (avisos pausados o reordenados),867
+2026-12-11,alquiler,Lourdes,lourdes,53,2,53,53,0,100,Completa,867
+2026-12-11,alquiler,Abasto,abasto,49,2,49,49,0,100,Completa,867
+2026-12-11,alquiler,Martin,martin,38,1,38,38,0,100,Completa,867
+2026-12-11,alquiler,Alberto Olmedo,alberto-olmedo,38,1,38,38,0,100,Completa,867
+2026-12-11,alquiler,República de la Sexta,republica-de-la-sexta,35,1,35,35,0,100,Completa,867
+2026-12-11,alquiler,Luis Agote,luis-agote,30,1,30,30,0,100,Completa,867
+2026-12-11,alquiler,Puerto Norte,puerto-norte,28,1,28,28,0,100,Completa,867
+2026-12-11,alquiler,Dueno Directo,dueno-directo,23,1,23,23,0,100,Completa,867
+2026-12-11,alquiler,Echesortu,echesortu,20,1,20,20,0,100,Completa,867
+2026-12-11,alquiler,Fisherton,fisherton,18,1,18,18,0,100,Completa,867
+2026-12-11,alquiler,Arroyito,arroyito,15,1,15,15,0,100,Completa,867
+2026-12-11,alquiler,Granadero Baigorria,granadero-baigorria,7,1,7,7,0,100,Completa,867
+2026-12-11,alquiler,Jorge Cura,jorge-cura,6,1,6,6,0,100,Completa,867
+2026-12-11,alquiler,Funes,funes,6,1,6,6,0,100,Completa,867
+2026-12-11,alquiler,Alberdi,alberdi,4,1,4,4,0,100,Completa,867
+2026-12-11,alquiler,Cinco Esquinas,cinco-esquinas,4,1,4,4,0,100,Completa,867
+2026-12-11,alquiler,Pueblo Esther,pueblo-esther,3,1,3,3,0,100,Completa,867
+2026-12-11,alquiler,Espana Y Hospitales,espana-y-hospitales,3,1,3,3,0,100,Completa,867
+2026-12-11,alquiler,Barrio Parque,barrio-parque,3,1,3,3,0,100,Completa,867
+2026-12-11,alquiler,Bella Vista,bella-vista,2,1,2,2,0,100,Completa,867
+2026-12-11,alquiler,La Florida,la-florida,1,1,1,1,0,100,Completa,867
+2026-12-11,alquiler,Azcuénaga,azcuenaga,1,1,1,1,0,100,Completa,867
+2026-12-11,alquiler,Ludueña,luduena,1,1,1,1,0,100,Completa,867
+2026-12-11,alquiler,General Las Heras,general-las-heras,1,1,1,1,0,100,Completa,867
+2026-12-11,alquiler,Jose Ignacio Rucci,jose-ignacio-rucci,1,1,1,1,0,100,Completa,867
+2026-12-11,alquiler,Microcentro,microcentro,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Macrocentro,macrocentro,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Pichincha,pichincha,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Refinería,refineria,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Parque España,parque-espana,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Remedios de Escalada,remedios-de-escalada,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Hospitales,hospitales,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Parque Independencia,parque-independencia,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Tablada,tablada,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Lisandro de la Torre,lisandro-de-la-torre,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Belgrano,belgrano,0,1,0,0,0,0,Sin publicaciones activas,867
+2026-12-11,alquiler,Empalme Graneros,empalme-graneros,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Matheu,matheu,0,1,0,0,0,0,Sin publicaciones activas,867
+2026-12-11,alquiler,Tiro Suizo,tiro-suizo,0,1,0,0,0,0,Sin publicaciones activas,867
+2026-12-11,alquiler,Saladillo,saladillo,0,1,0,0,0,0,Sin publicaciones activas,867
+2026-12-11,alquiler,Las Heras,las-heras,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Godoy,godoy,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,La Cerámica,la-ceramica,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Rucci,rucci,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Sorrento,sorrento,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Ibarlucea,ibarlucea,0,1,0,0,0,0,Sin publicaciones activas,867
+2026-12-11,alquiler,Alquiler De Departamento En Rosario Orono,alquiler-de-departamento-en-rosario-orono,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquiler Departamento Rosario Av.pellegrini,alquiler-departamento-rosario-av.pellegrini,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquiler Departamento Rosario Cochera,alquiler-departamento-rosario-cochera,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquiler Departamento Rosario Pichincha,alquiler-departamento-rosario-pichincha,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquiler Departamento Rosario Vista Al Rio,alquiler-departamento-rosario-vista-al-rio,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquiler Departamento Rosario Zona Sur,alquiler-departamento-rosario-zona-sur,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquiler Departamentos Condominios Del Alto Rosario,alquiler-departamentos-condominios-del-alto-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Alquileres De Pasillo Due%C3%B1o Rosario Departamentos,alquileres-de-pasillo-due%C3%B1o-rosario-departamentos,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamento Alquiler Rosario Barrio Martin,departamento-alquiler-rosario-barrio-martin,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamento Alquiler Zona Norte Rosario,departamento-alquiler-zona-norte-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamento En Alquiler Zona Facultad De Medicina Rosario,departamento-en-alquiler-zona-facultad-de-medicina-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamento Interno Rosario Alquiler,departamento-interno-rosario-alquiler,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamento Pasillo Rosario Alquiler,departamento-pasillo-rosario-alquiler,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamentos Alquiler Rosario A Estrenar,departamentos-alquiler-rosario-a-estrenar,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamentos Alquiler Rosario Due%C3%B1o,departamentos-alquiler-rosario-due%C3%B1o,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamentos Para Alquilar En Rosario,departamentos-para-alquilar-en-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,alquiler,Departamentos Para Alquilar En Rosario Cerca De Unr,departamentos-para-alquilar-en-rosario-cerca-de-unr,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),867
+2026-12-11,venta,Inmobiliaria,inmobiliaria,11685,41,1968,1968,9717,16.8,Tope público ML (máx. 42 págs / 2.016 avisos),11641
+2026-12-11,venta,Centro,centro,5457,42,2016,2016,3441,36.9,Tope público ML (máx. 42 págs / 2.016 avisos),11641
+2026-12-11,venta,Lourdes,lourdes,801,17,801,801,0,100,Completa,11641
+2026-12-11,venta,Alberto Olmedo,alberto-olmedo,740,16,740,740,0,100,Completa,11641
+2026-12-11,venta,Abasto,abasto,693,15,693,691,2,99.7,Completa,11641
+2026-12-11,venta,Martin,martin,633,14,633,633,0,100,Completa,11641
+2026-12-11,venta,Fisherton,fisherton,302,7,302,301,1,99.7,Completa,11641
+2026-12-11,venta,República de la Sexta,republica-de-la-sexta,268,6,269,268,0,100,Completa,11641
+2026-12-11,venta,Puerto Norte,puerto-norte,232,5,232,232,0,100,Completa,11641
+2026-12-11,venta,Arroyito,arroyito,178,4,178,178,0,100,Completa,11641
+2026-12-11,venta,Luis Agote,luis-agote,142,3,142,142,0,100,Completa,11641
+2026-12-11,venta,Echesortu,echesortu,94,2,94,94,0,100,Completa,11641
+2026-12-11,venta,Granadero Baigorria,granadero-baigorria,65,2,65,65,0,100,Completa,11641
+2026-12-11,venta,Alberdi,alberdi,62,2,62,62,0,100,Completa,11641
+2026-12-11,venta,Espana Y Hospitales,espana-y-hospitales,29,1,29,29,0,100,Completa,11641
+2026-12-11,venta,Dueno Directo,dueno-directo,16,1,16,16,0,100,Completa,11641
+2026-12-11,venta,Jorge Cura,jorge-cura,14,1,14,14,0,100,Completa,11641
+2026-12-11,venta,Barrio Parque,barrio-parque,12,1,12,12,0,100,Completa,11641
+2026-12-11,venta,Zavalla,zavalla,11,1,11,11,0,100,Completa,11641
+2026-12-11,venta,Cinco Esquinas,cinco-esquinas,10,1,10,10,0,100,Completa,11641
+2026-12-11,venta,La Florida,la-florida,9,1,9,9,0,100,Completa,11641
+2026-12-11,venta,Funes,funes,9,1,9,9,0,100,Completa,11641
+2026-12-11,venta,General Jose De San Martin,general-jose-de-san-martin,9,1,9,9,0,100,Completa,11641
+2026-12-11,venta,Bella Vista,bella-vista,8,1,8,8,0,100,Completa,11641
+2026-12-11,venta,Pueblo Esther,pueblo-esther,7,1,7,7,0,100,Completa,11641
+2026-12-11,venta,Belgrano,belgrano,6,1,6,6,0,100,Completa,11641
+2026-12-11,venta,General Las Heras,general-las-heras,6,1,6,6,0,100,Completa,11641
+2026-12-11,venta,Azcuénaga,azcuenaga,5,1,5,5,0,100,Completa,11641
+2026-12-11,venta,Matheu,matheu,3,1,3,3,0,100,Completa,11641
+2026-12-11,venta,Las Delicias,las-delicias,3,1,3,3,0,100,Completa,11641
+2026-12-11,venta,Tiro Suizo,tiro-suizo,2,1,2,2,0,100,Completa,11641
+2026-12-11,venta,La Tablada,la-tablada,2,1,2,2,0,100,Completa,11641
+2026-12-11,venta,Ludueña,luduena,1,1,1,1,0,100,Completa,11641
+2026-12-11,venta,Ibarlucea,ibarlucea,1,1,1,1,0,100,Completa,11641
+2026-12-11,venta,Roque Saenz Pena,roque-saenz-pena,1,1,1,1,0,100,Completa,11641
+2026-12-11,venta,Microcentro,microcentro,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Macrocentro,macrocentro,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Pichincha,pichincha,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Refinería,refineria,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Parque España,parque-espana,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Remedios de Escalada,remedios-de-escalada,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Hospitales,hospitales,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Parque Independencia,parque-independencia,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Tablada,tablada,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Lisandro de la Torre,lisandro-de-la-torre,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Empalme Graneros,empalme-graneros,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Saladillo,saladillo,0,1,0,0,0,0,Sin publicaciones activas,11641
+2026-12-11,venta,Las Heras,las-heras,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Godoy,godoy,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,La Cerámica,la-ceramica,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Rucci,rucci,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Sorrento,sorrento,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Urquiza,urquiza,0,1,0,0,0,0,Sin publicaciones activas,11641
+2026-12-11,venta,Departamento De Pasillo Rosario En Venta En Rosario,departamento-de-pasillo-rosario-en-venta-en-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Departamento De Pasillo Venta Rosario,departamento-de-pasillo-venta-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Departamento En Venta En Barrio Pichincha Rosario,departamento-en-venta-en-barrio-pichincha-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Departamento En Venta Pichincha Rosario,departamento-en-venta-pichincha-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Departamentos En Venta Del Fonavi Rosario,departamentos-en-venta-del-fonavi-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Departamentos Venta En Rosario Av Pellegrini,departamentos-venta-en-rosario-av-pellegrini,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Rosario Venta Departamento Planta Baja,rosario-venta-departamento-planta-baja,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Venta Departamento Brown 1800 Rosario,venta-departamento-brown-1800-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Venta Departamento De Pasillo A Reciclar Rosario,venta-departamento-de-pasillo-a-reciclar-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Venta Departamento De Pasillo Rosario Departamentos,venta-departamento-de-pasillo-rosario-departamentos,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Venta Departamento Pasillo Rosario,venta-departamento-pasillo-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Venta Departamento Por Escalera Santa Fe Rosario,venta-departamento-por-escalera-santa-fe-rosario,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
+2026-12-11,venta,Venta Departamento Rosario Pozo,venta-departamento-rosario-pozo,0,0,0,0,0,NA,Sin filtro propio en ML (redirigido),11641
