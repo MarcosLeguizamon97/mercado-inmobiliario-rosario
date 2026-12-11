@@ -83,6 +83,12 @@ extraer_slugs_sidebar <- function(html_doc, operacion) {
   slugs_detectados <- str_match(links, patron_url)[, 2] |>
     na.omit() |>
     unique()
+  # Descartar filtros de tipo de anunciante y localidades vecinas
+  slugs_invalidos <- c(
+    "inmobiliaria", "dueno-directo", "funes", "granadero-baigorria",
+    "pueblo-esther", "zavalla", "ibarlucea", "roldan", "perez", "villa-gobernador-galvez"
+  )
+  slugs_detectados <- setdiff(slugs_detectados, slugs_invalidos)
 
   if (length(slugs_detectados) == 0) {
     return(tibble(slug = character(), barrio_nombre = character()))

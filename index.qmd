@@ -103,7 +103,7 @@ body {
 ```
 
 ```{r setup}
-url_utils <- paste0("[https://raw.githubusercontent.com/](https://raw.githubusercontent.com/)", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
+url_utils <- paste0("https://raw.githubusercontent.com/", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
 try(source(url_utils), silent = TRUE)
 
 library(tidyverse)
@@ -116,13 +116,17 @@ historico <- read_rds("data/historico_rosario.rds")
 mes_actual <- max(historico$fecha_relevamiento)
 datos <- historico |> filter(fecha_relevamiento == mes_actual)
 
-# Intervalo de confianza 95% mediante Bootstrap no paramétrico (válido ante asimetría)
+# Intervalo de confianza 95% mediante Bootstrap no paramétrico
 ic95_bootstrap <- function(x, n_boot = 1000) {
   x <- x[!is.na(x)]
   if (length(x) < 5) return(c(NA_real_, NA_real_))
   set.seed(123)
   medias_boot <- replicate(n_boot, mean(sample(x, replace = TRUE)))
   as.numeric(quantile(medias_boot, probs = c(0.025, 0.975), names = FALSE))
+}
+# Formateador numérico sin símbolo de moneda en las celdas
+fmt_num <- function(x, dec = 0) {
+  format(round(x, dec), big.mark = ".", decimal.mark = ",", nsmall = dec, trim = TRUE)
 }
 
 # Función general de métricas estadísticas por barrio
@@ -132,13 +136,12 @@ calcular_metricas_barrio <- function(df, var_objetivo, min_n = 10) {
     group_by(barrio) |>
     summarise(
       n = n(),
-      minimo = min(.data[[var_objetivo]], na.rm = TRUE),
-      q25 = quantile(.data[[var_objetivo]], 0.25, na.rm = TRUE),
-      mediana = median(.data[[var_objetivo]], na.rm = TRUE),
       media = mean(.data[[var_objetivo]], na.rm = TRUE),
+      mediana = median(.data[[var_objetivo]], na.rm = TRUE),
+      desvio = sd(.data[[var_objetivo]], na.rm = TRUE),
       ic = list(ic95_bootstrap(.data[[var_objetivo]])),
-      q75 = quantile(.data[[var_objetivo]], 0.75, na.rm = TRUE),
       maximo = max(.data[[var_objetivo]], na.rm = TRUE),
+      minimo = min(.data[[var_objetivo]], na.rm = TRUE),
       .groups = "drop"
     ) |>
     filter(n >= min_n) |>
@@ -150,31 +153,57 @@ calcular_metricas_barrio <- function(df, var_objetivo, min_n = 10) {
     arrange(desc(mediana))
 }
 
-# Universos analíticos (alquiler total no exige m2; venta se analiza por USD/m2)
-alq_ars <- datos |> filter(operacion == "alquiler", moneda == "ARS", !is.na(precio))
-venta_usd <- datos |> filter(operacion == "venta", moneda == "USD", !is.na(precio_m2))
+# Excluir filtros no barriales o localidades externas
+no_barrios <- c(
+  "Sin especificar", "Inmobiliaria", "Dueno Directo", "Dueño Directo",
+  "Funes", "Granadero Baigorria", "Pueblo Esther", "Zavalla",
+  "Ibarlucea", "Roldán", "Pérez", "Villa Gobernador Gálvez"
+)
+
+# Universos analíticos
+alq_ars <- datos |>
+  filter(operacion == "alquiler", moneda == "ARS", !is.na(precio), !barrio %in% no_barrios)
+
+venta_usd <- datos |>
+  filter(operacion == "venta", moneda == "USD", !is.na(precio_m2), !barrio %in% no_barrios)
 
 # Resúmenes por barrio
 resumen_alq <- calcular_metricas_barrio(alq_ars, "precio", min_n = 10)
 resumen_venta <- calcular_metricas_barrio(venta_usd, "precio_m2", min_n = 10)
+
+# Cargar auditoría del mes (Publicados en ML vs. Cargados) filtrando solo barrios de Rosario
+archivo_auditoria <- sprintf("data/raw/%s_auditoria_scraping.csv", format(mes_actual, "%Y-%m"))
+slugs_excluir <- c(
+  "inmobiliaria", "dueno-directo", "funes", "granadero-baigorria",
+  "pueblo-esther", "zavalla", "ibarlucea", "roldan", "perez", "villa-gobernador-galvez"
+)
+
+auditoria_mes <- if (file.exists(archivo_auditoria)) {
+  read_csv(archivo_auditoria, show_col_types = FALSE) |>
+    filter(!slug %in% slugs_excluir, !is.na(anuncios_publicados), anuncios_publicados > 0) |>
+    arrange(operacion, desc(anuncios_publicados))
+} else {
+  tibble(operacion = character(), barrio_filtro = character(), anuncios_publicados = integer(), anuncios_cargados = integer())
+}
 
 # Indicadores globales del mes
 med_alq_global <- dollar(median(alq_ars$precio, na.rm = TRUE), prefix = "$", big.mark = ".", decimal.mark = ",")
 med_vta_global <- dollar(median(venta_usd$precio_m2, na.rm = TRUE), prefix = "US$ ", big.mark = ".", decimal.mark = ",")
 barrio_top_alq <- resumen_alq$barrio[1]
 barrio_top_vta <- resumen_venta$barrio[1]
+barrios_cubiertos <- n_distinct(c(resumen_alq$barrio, resumen_venta$barrio))
 ```
 
 ```{=html}
 <div class="hero-banner">
   <h2>Pulso Inmobiliario de Rosario — Edición `r str_to_title(format(mes_actual, "%B %Y"))`</h2>
   <p style="margin-bottom: 0.8rem; opacity: 0.92;">
-    Monitoreo estadístico independiente sobre <strong>`r format(nrow(datos), big.mark = ".", decimal.mark = ",")`</strong> propiedades activas. 
-    Estimadores robustos (mediana, media con IC 95% y rangos de mercado) diseñados para tasación, inversión y análisis comercial.
+    Monitoreo estadístico independiente sobre <strong>`r format(nrow(alq_ars) + nrow(venta_usd), big.mark = ".", decimal.mark = ",")`</strong> propiedades activas en Rosario. 
+    Estimadores robustos (media, mediana, desvío estándar, IC 95% y rangos de mercado) diseñados para tasación, inversión y análisis comercial.
   </p>
   <div class="hero-badges">
-    <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank">💻 GitHub: MarcosLeguizamon97</a>
-    <a href="[https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario](https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario)" target="_blank">📂 Código y Metodología</a>
+    <a href="https://github.com/MarcosLeguizamon97" target="_blank">💻 GitHub: MarcosLeguizamon97</a>
+    <a href="https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario" target="_blank">📂 Código y Metodología</a>
     <a href="mailto:marcosleguizamon97@gmail.com">✉️ Contactar al Autor</a>
   </div>
 </div>
@@ -182,7 +211,7 @@ barrio_top_vta <- resumen_venta$barrio[1]
 <div class="kpi-grid">
   <div class="kpi-card">
     <div class="kpi-title">Oferta Relevada</div>
-    <div class="kpi-value">`r format(nrow(datos), big.mark = ".", decimal.mark = ",")`</div>
+    <div class="kpi-value">`r format(nrow(alq_ars) + nrow(venta_usd), big.mark = ".", decimal.mark = ",")`</div>
     <div class="kpi-sub">
       <span class="badge-cat badge-alq">`r nrow(alq_ars)` alq.</span>
       <span class="badge-cat badge-vta">`r nrow(venta_usd)` vta.</span>
@@ -200,7 +229,7 @@ barrio_top_vta <- resumen_venta$barrio[1]
   </div>
   <div class="kpi-card acento">
     <div class="kpi-title">Cobertura Geográfica</div>
-    <div class="kpi-value">`r n_distinct(datos$barrio[datos$barrio != "Sin especificar"])` barrios</div>
+    <div class="kpi-value">`r barrios_cubiertos` barrios</div>
     <div class="kpi-sub">Rosario, Santa Fe</div>
   </div>
 </div>
@@ -210,22 +239,71 @@ barrio_top_vta <- resumen_venta$barrio[1]
 
 ::: {.ia-box}
 ```{r ia-resumen, results='asis'}
-contexto_resumen <- list(
-  fecha = as.character(mes_actual),
-  total_avisos = nrow(datos),
-  top_barrios_alquiler_ars = head(resumen_alq, 8),
-  top_barrios_venta_usd_m2 = head(resumen_venta, 8)
+# Indicadores medios globales de Rosario
+media_alq_rosario <- fmt_num(mean(alq_ars$precio, na.rm = TRUE))
+media_vta_rosario <- fmt_num(mean(venta_usd$precio_m2, na.rm = TRUE), 2)
+
+# Barrios más caro y más barato según el promedio (media)
+alq_mas_caro <- resumen_alq |> slice_max(media, n = 1, with_ties = FALSE)
+alq_mas_barato <- resumen_alq |> slice_min(media, n = 1, with_ties = FALSE)
+
+vta_mas_caro <- resumen_venta |> slice_max(media, n = 1, with_ties = FALSE)
+vta_mas_barato <- resumen_venta |> slice_min(media, n = 1, with_ties = FALSE)
+
+# Volumen de anuncios por barrio (liderazgo de Centro)
+n_centro_alq <- sum(alq_ars$barrio == "Centro", na.rm = TRUE)
+n_centro_vta <- sum(venta_usd$barrio == "Centro", na.rm = TRUE)
+
+top_vol_barrio <- bind_rows(
+  alq_ars |> count(barrio),
+  venta_usd |> count(barrio)
+) |>
+  group_by(barrio) |>
+  summarise(total_avisos = sum(n), .groups = "drop") |>
+  slice_max(total_avisos, n = 1, with_ties = FALSE)
+
+datos_claves <- paste0(
+  "Valor medio alquiler Rosario: $", media_alq_rosario, "\n",
+  "Alquiler más caro por promedio: ", alq_mas_caro$barrio, " con $", fmt_num(alq_mas_caro$media), "\n",
+  "Alquiler más barato por promedio: ", alq_mas_barato$barrio, " con $", fmt_num(alq_mas_barato$media), "\n",
+  "Valor medio venta Rosario: US$ ", media_vta_rosario, "/m²\n",
+  "Venta más cara por promedio: ", vta_mas_caro$barrio, " con US$ ", fmt_num(vta_mas_caro$media, 2), "/m²\n",
+  "Venta más barata por promedio: ", vta_mas_barato$barrio, " con US$ ", fmt_num(vta_mas_barato$media, 2), "/m²\n",
+  "Barrio con más anuncios: ", top_vol_barrio$barrio, " con ", fmt_num(top_vol_barrio$total_avisos),
+  " anuncios totales, ", fmt_num(n_centro_vta), " en venta y ", fmt_num(n_centro_alq), " en alquiler."
 )
 
-tryCatch({
-  chat <- conectar_gemini(contexto_resumen)
-  texto_ia <- chat$chat(
-    "Redacta exactamente 3 viñetas ejecutivas en español profesional dirigidas a corredores inmobiliarios e inversores de Rosario, destacando los barrios líderes en alquiler (ARS) y valor por m² en venta (USD), comparando mediana y promedio cuando haya asimetría. Sin saludos ni introducciones."
+texto_ia <- tryCatch({
+  chat <- conectar_gemini(
+    "Eres un analista inmobiliario de Rosario. Redacta exactamente 3 viñetas ejecutivas en español. Regla estricta: NO uses paréntesis en ninguna parte del texto ni líneas separadoras."
   )
-  cat(texto_ia)
+  resp <- chat$chat(paste(
+    "Redacta 3 viñetas claras usando todos estos datos, sin paréntesis y dejando claro cuál es el valor medio de Rosario, el barrio más caro y el más barato según el promedio en alquiler y en venta, y que Centro es el barrio con más anuncios:\n",
+    datos_claves
+  ))
+  resp |>
+    str_replace_all("(?m)^---\\s*$", "***") |>
+    str_remove_all("\\s*\\([^)]*\\)")
 }, error = function(e) {
-  cat("*Resumen ejecutivo generado sobre las métricas medianas y promedios de oferta pública.*")
+  paste0(
+    "* **Alquileres en pesos:** El valor medio de Rosario se ubica en **$", media_alq_rosario,
+    "**. Según el promedio barrial, el barrio más caro es **", alq_mas_caro$barrio,
+    "** con **$", fmt_num(alq_mas_caro$media),
+    "**, mientras que el más barato es **", alq_mas_barato$barrio,
+    "** con **$", fmt_num(alq_mas_barato$media), "**.\n",
+    "* **Ventas en dólares por metro cuadrado:** El valor medio de Rosario alcanza los **US$ ", media_vta_rosario,
+    "/m²**. Según el promedio barrial, el barrio más caro es **", vta_mas_caro$barrio,
+    "** con **US$ ", fmt_num(vta_mas_caro$media, 2),
+    "/m²** y el más barato es **", vta_mas_barato$barrio,
+    "** con **US$ ", fmt_num(vta_mas_barato$media, 2), "/m²**.\n",
+    "* **Liderazgo en volumen de oferta:** **", top_vol_barrio$barrio,
+    "** es el barrio con más anuncios publicados en toda la ciudad, reuniendo **", fmt_num(top_vol_barrio$total_avisos),
+    " publicaciones activas**, compuestas por ", fmt_num(n_centro_vta),
+    " en venta y ", fmt_num(n_centro_alq), " en alquiler.\n"
+  )
 })
+
+cat(texto_ia)
 ```
 :::
 
@@ -333,15 +411,8 @@ resumen_alq |>
     barrio = fct_reorder(barrio, mediana),
     etiqueta = paste0(
       "<b>", barrio, "</b><br>",
-      "Mediana: ", dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
-      "Media (IC 95%): ", dollar(media, prefix = "$", big.mark = ".", decimal.mark = ","),
-      " [", dollar(ic_inf, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(ic_sup, prefix = "$", big.mark = ".", decimal.mark = ","), "]<br>",
-      "Rango Central (P25–P75): ", dollar(q25, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(q75, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
-      "Mín. – Máx.: ", dollar(minimo, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(maximo, prefix = "$", big.mark = ".", decimal.mark = ","), "<br>",
-      "Publicaciones: ", n
+      "Mediana: $ ", fmt_num(mediana), "<br>",
+      "Anuncios: ", n
     )
   ) |>
   plot_ly(
@@ -367,27 +438,33 @@ resumen_alq |>
   config(displayModeBar = FALSE)
 ```
 
-```{r tabla-alquiler}
+### Métricas estadísticas por barrio
+
+```{r tabla-alquiler-metricas}
 resumen_alq |>
   transmute(
     Barrio = barrio,
-    Avisos = n,
-    `Mediana ($)` = dollar(mediana, prefix = "$", big.mark = ".", decimal.mark = ","),
-    `Media [IC 95%] ($)` = paste0(
-      dollar(media, prefix = "$", big.mark = ".", decimal.mark = ","), "<br><small style='color:#64748B;'>[",
-      dollar(ic_inf, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(ic_sup, prefix = "$", big.mark = ".", decimal.mark = ","), "]</small>"
-    ),
-    `Rango Central P25–P75 ($)` = paste0(
-      dollar(q25, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(q75, prefix = "$", big.mark = ".", decimal.mark = ",")
-    ),
-    `Mín. – Máx. ($)` = paste0(
-      dollar(minimo, prefix = "$", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(maximo, prefix = "$", big.mark = ".", decimal.mark = ",")
-    )
+    `Media (\\$)` = fmt_num(media),
+    `Mediana (\\$)` = fmt_num(mediana),
+    `Desvío (\\$)` = fmt_num(desvio),
+    `IC 95% (\\$)` = paste0("[", fmt_num(ic_inf), " – ", fmt_num(ic_sup), "]"),
+    `Máximo (\\$)` = fmt_num(maximo),
+    `Mínimo (\\$)` = fmt_num(minimo)
   ) |>
-  kable(escape = FALSE)
+  kable()
+```
+
+### Cobertura de relevamiento por barrio
+
+```{r tabla-alquiler-cobertura}
+auditoria_mes |>
+  filter(operacion == "alquiler") |>
+  transmute(
+    Barrio = barrio_filtro,
+    `Anuncios por barrio (ML)` = format(anuncios_publicados, big.mark = ".", decimal.mark = ","),
+    `Anuncios cargados` = format(anuncios_cargados, big.mark = ".", decimal.mark = ",")
+  ) |>
+  kable()
 ```
 
 ---
@@ -401,15 +478,8 @@ resumen_venta |>
     barrio = fct_reorder(barrio, mediana),
     etiqueta = paste0(
       "<b>", barrio, "</b><br>",
-      "Mediana: ", dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "/m²<br>",
-      "Media (IC 95%): ", dollar(media, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
-      " [", dollar(ic_inf, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(ic_sup, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "]<br>",
-      "Rango Central (P25–P75): ", dollar(q25, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(q75, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "<br>",
-      "Mín. – Máx.: ", dollar(minimo, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(maximo, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "<br>",
-      "Publicaciones: ", n
+      "Mediana: US$ ", fmt_num(mediana, 2), "/m²<br>",
+      "Anuncios: ", n
     )
   ) |>
   plot_ly(
@@ -435,27 +505,33 @@ resumen_venta |>
   config(displayModeBar = FALSE)
 ```
 
-```{r tabla-venta}
+### Métricas estadísticas por barrio
+
+```{r tabla-venta-metricas}
 resumen_venta |>
   transmute(
     Barrio = barrio,
-    Avisos = n,
-    `Mediana (USD/m²)` = dollar(mediana, prefix = "US$ ", big.mark = ".", decimal.mark = ","),
-    `Media [IC 95%] (USD/m²)` = paste0(
-      dollar(media, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "<br><small style='color:#64748B;'>[",
-      dollar(ic_inf, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(ic_sup, prefix = "US$ ", big.mark = ".", decimal.mark = ","), "]</small>"
-    ),
-    `Rango Central P25–P75` = paste0(
-      dollar(q25, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(q75, prefix = "US$ ", big.mark = ".", decimal.mark = ",")
-    ),
-    `Mín. – Máx.` = paste0(
-      dollar(minimo, prefix = "US$ ", big.mark = ".", decimal.mark = ","), " – ",
-      dollar(maximo, prefix = "US$ ", big.mark = ".", decimal.mark = ",")
-    )
+    `Media (USD/m²)` = fmt_num(media, 2),
+    `Mediana (USD/m²)` = fmt_num(mediana, 2),
+    `Desvío (USD/m²)` = fmt_num(desvio, 2),
+    `IC 95% (USD/m²)` = paste0("[", fmt_num(ic_inf, 2), " – ", fmt_num(ic_sup, 2), "]"),
+    `Máximo (USD/m²)` = fmt_num(maximo, 2),
+    `Mínimo (USD/m²)` = fmt_num(minimo, 2)
   ) |>
-  kable(escape = FALSE)
+  kable()
+```
+
+### Cobertura de relevamiento por barrio
+
+```{r tabla-venta-cobertura}
+auditoria_mes |>
+  filter(operacion == "venta") |>
+  transmute(
+    Barrio = barrio_filtro,
+    `Anuncios por barrio (ML)` = format(anuncios_publicados, big.mark = ".", decimal.mark = ","),
+    `Anuncios cargados` = format(anuncios_cargados, big.mark = ".", decimal.mark = ",")
+  ) |>
+  kable()
 ```
 
 ---
@@ -469,8 +545,8 @@ resumen_venta |>
   </p>
   <p style="margin-bottom: 1.2rem;">
     <a href="mailto:marcosleguizamon97@gmail.com" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">✉️ marcosleguizamon97@gmail.com</a>
-    <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">💻 GitHub</a>
-    <a href="[https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario](https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario)" target="_blank" style="color: #2563EB; font-weight: 600; text-decoration: none;">📂 Repositorio del Proyecto</a>
+    <a href="https://github.com/MarcosLeguizamon97" target="_blank" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">💻 GitHub</a>
+    <a href="https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario" target="_blank" style="color: #2563EB; font-weight: 600; text-decoration: none;">📂 Repositorio del Proyecto</a>
   </p>
   <hr style="border-top: 1px solid #E2E8F0; margin: 1rem 0;">
   <p style="font-size: 0.85rem; color: #64748B; margin-bottom: 0;">
