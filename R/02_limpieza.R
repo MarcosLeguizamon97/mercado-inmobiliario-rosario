@@ -1,55 +1,225 @@
 # ==============================================================================
-# R/02_limpieza.R - Normalización de barrios, precio/m2 y base histórica
+# R/02_limpieza.R - Limpieza, homologación barrial y consolidación histórica
 # ==============================================================================
 
-source("https://raw.githubusercontent.com/MarcosLeguizamon97/r-utils/main/cargar_todo.R")
 library(tidyverse)
+library(stringi)
 
-# 1. Leer el último archivo crudo descargado en data/raw/
-archivos_raw <- list.files("data/raw", pattern = "\\.csv$", full.names = TRUE)
-ultimo_csv <- sort(archivos_raw, decreasing = TRUE)[1]
-cat("Procesando archivo:", ultimo_csv, "\n")
+# 1. Localizar el archivo crudo más reciente en data/raw/
+archivos_raw <- list.files(
+  "data/raw",
+  pattern = "^\\d{4}-\\d{2}_mercadolibre_rosario\\.csv$",
+  full.names = TRUE
+)
 
-crudo <- read_csv(ultimo_csv, show_col_types = FALSE)
+if (length(archivos_raw) == 0) {
+  stop("No se encontraron archivos crudos en 'data/raw/'. Ejecuta primero R/01_scraping.R.")
+}
 
-# 2. Limpieza y extracción de variables clave
-limpio <- crudo |>
-  mutate(
-    # Estandarizar moneda ("US$" -> "USD", "$" -> "ARS")
-    moneda = case_when(
-      moneda %in% c("US$", "U$S", "USD") ~ "USD",
-      moneda == "$" ~ "ARS",
-      TRUE ~ moneda
-    ),
-    # Extraer el barrio desde "Calle 123, Centro, Rosario, Santa Fe"
-    # Toma el segmento inmediatamente anterior a ", Rosario"
-    barrio = str_match(ubicacion, ",\\s*([^,]+),\\s*Rosario")[, 2] |> str_squish(),
-    barrio = if_else(is.na(barrio) | barrio == "", "Sin especificar", barrio),
-    # Calcular precio por metro cuadrado (filtrando superficies absurdas < 15 m2 o > 1000 m2)
-    m2_valido = if_else(m2_cubiertos >= 15 & m2_cubiertos <= 1000, m2_cubiertos, NA_real_),
-    precio_m2 = round(precio / m2_valido, 2)
-  ) |>
-  # Filtrar precios claramente erróneos (ej. $1 o $1234)
-  filter(
-    (operacion == "alquiler" & moneda == "ARS" & precio >= 80000 & precio <= 10000000) |
-      (operacion == "alquiler" & moneda == "USD" & precio >= 150 & precio <= 15000) |
-      (operacion == "venta" & moneda == "USD" & precio >= 15000 & precio <= 3000000) |
-      (operacion == "venta" & moneda == "ARS" & precio >= 15000000)
+archivo_reciente <- sort(archivos_raw, decreasing = TRUE)[1]
+cat("Procesando archivo crudo:", archivo_reciente, "\n")
+
+raw <- read_csv(archivo_reciente, show_col_types = FALSE)
+
+# Garantizar compatibilidad si se procesa un CSV de meses anteriores sin columnas nuevas
+cols_char <- c("barrio_filtro", "barrio_raw", "barrio_key", "direccion_raw", "inmobiliaria", "tipo_anunciante")
+for (col in cols_char) {
+  if (!col %in% names(raw)) raw[[col]] <- NA_character_
+}
+if (!"dormitorios" %in% names(raw)) raw[["dormitorios"]] <- NA_real_
+
+# 2. Función para extraer barrio desde 'ubicacion' si faltara en barrio_raw
+extraer_barrio_ubicacion <- function(ubicacion) {
+  map_chr(ubicacion, \(u) {
+    if (is.na(u) || u == "") return(NA_character_)
+    partes <- str_split(u, ",")[[1]] |> str_squish()
+    n <- length(partes)
+    case_when(
+      n >= 4 ~ partes[n - 2],
+      n == 3 ~ partes[1],
+      TRUE ~ NA_character_
+    )
+  })
+}
+
+# 3. Normalización de nombres comerciales de barrios de Rosario
+normalizar_barrio_comercial <- function(x) {
+  clave <- x |>
+    str_to_lower() |>
+    stri_trans_general("Latin-ASCII") |>
+    str_remove("^barrio\\s+") |>
+    str_squish()
+
+  nombres_limpios <- c(
+    "centro" = "Centro",
+    "microcentro" = "Microcentro",
+    "macrocentro" = "Macrocentro",
+    "pichincha" = "Pichincha",
+    "alberto olmedo" = "Pichincha",
+    "martin" = "Martin",
+    "general jose de san martin" = "Martin",
+    "abasto" = "Abasto",
+    "del abasto" = "Abasto",
+    "echesortu" = "Echesortu",
+    "lourdes" = "Lourdes",
+    "nuestra senora de lourdes" = "Lourdes",
+    "alberdi" = "Alberdi",
+    "arroyito" = "Arroyito",
+    "lisandro de la torre" = "Arroyito",
+    "refineria" = "Refinería",
+    "puerto norte" = "Puerto Norte",
+    "fisherton" = "Fisherton",
+    "republica de la sexta" = "República de la Sexta",
+    "sexta" = "República de la Sexta",
+    "parque espana" = "Parque España",
+    "luis agote" = "Luis Agote",
+    "remedios de escalada" = "Remedios de Escalada",
+    "bella vista" = "Bella Vista",
+    "hospitales" = "Hospitales",
+    "espana y hospitales" = "Hospitales",
+    "parque independencia" = "Parque Independencia",
+    "tablada" = "Tablada",
+    "la florida" = "La Florida",
+    "azcuenaga" = "Azcuénaga",
+    "belgrano" = "Belgrano",
+    "empalme graneros" = "Empalme Graneros",
+    "luduena" = "Ludueña",
+    "cinco esquinas" = "Cinco Esquinas",
+    "matheu" = "Matheu",
+    "tiro suizo" = "Tiro Suizo",
+    "saladillo" = "Saladillo",
+    "las heras" = "Las Heras",
+    "godoy" = "Godoy",
+    "la ceramica" = "La Cerámica",
+    "rucci" = "Rucci",
+    "jose ignacio rucci" = "Rucci",
+    "sorrento" = "Sorrento"
   )
 
-# 3. Auditoría rápida con tu función de r-utils
-diagnosticar_dataset(limpio)
+  resultado <- coalesce(unname(nombres_limpios[clave]), str_to_title(str_squish(x), locale = "es"))
 
-# 4. Actualizar histórico consolidado (reemplaza el mes actual si lo vuelves a correr)
+  if_else(
+    is.na(resultado) | resultado == "" | str_to_lower(resultado) %in% c("rosario", "santa fe", "sin especificar"),
+    "Sin especificar",
+    resultado
+  )
+}
+
+# 4. Limpieza, deduplicación y cálculo de precio por m²
+datos_limpios <- raw |>
+  mutate(
+    fecha_relevamiento = as.Date(fecha_relevamiento),
+    operacion = str_to_lower(str_squish(operacion)),
+    moneda = case_when(
+      moneda %in% c("$", "ARS", "ars") ~ "ARS",
+      moneda %in% c("U$S", "US$", "USD", "usd") ~ "USD",
+      TRUE ~ NA_character_
+    ),
+    barrio_candidato = coalesce(
+      na_if(barrio_raw, ""),
+      na_if(barrio_filtro, ""),
+      extraer_barrio_ubicacion(ubicacion)
+    ),
+    barrio = normalizar_barrio_comercial(barrio_candidato),
+    barrio_key = if_else(
+      barrio == "Sin especificar",
+      NA_character_,
+      stri_trans_general(str_to_lower(barrio), "Latin-ASCII")
+    ),
+    inmobiliaria = if_else(
+      is.na(inmobiliaria) | str_squish(inmobiliaria) == "",
+      "Sin especificar",
+      str_squish(inmobiliaria)
+    ),
+    tipo_anunciante = coalesce(na_if(tipo_anunciante, ""), "Sin especificar"),
+    ambientes = coalesce(as.numeric(ambientes), as.numeric(dormitorios) + 1),
+    ambientes = if_else(between(ambientes, 1, 10), ambientes, NA_real_),
+    dormitorios = if_else(between(as.numeric(dormitorios), 0, 9), as.numeric(dormitorios), NA_real_),
+    banos = if_else(between(as.numeric(banos), 1, 8), as.numeric(banos), NA_real_),
+    m2_cubiertos = if_else(between(as.numeric(m2_cubiertos), 15, 600), as.numeric(m2_cubiertos), NA_real_),
+    precio = as.numeric(precio)
+  ) |>
+  # Filtrar registros inválidos u outliers evidentes de carga en Mercado Libre
+  filter(
+    !is.na(id_aviso),
+    !is.na(moneda),
+    !is.na(precio),
+    (operacion == "venta" & moneda == "USD" & between(precio, 10000, 3000000)) |
+      (operacion == "alquiler" & moneda == "ARS" & between(precio, 80000, 15000000)) |
+      (operacion == "alquiler" & moneda == "USD" & between(precio, 150, 10000))
+  ) |>
+  # Priorizar el registro con barrio identificado al deduplicar avisos
+  arrange(id_aviso, barrio == "Sin especificar") |>
+  distinct(id_aviso, .keep_all = TRUE) |>
+  mutate(
+    precio_m2_raw = if_else(!is.na(m2_cubiertos), round(precio / m2_cubiertos, 2), NA_real_),
+    precio_m2 = case_when(
+      operacion == "venta" & moneda == "USD" & between(precio_m2_raw, 350, 7500) ~ precio_m2_raw,
+      operacion == "alquiler" & moneda == "ARS" & between(precio_m2_raw, 1500, 60000) ~ precio_m2_raw,
+      operacion == "alquiler" & moneda == "USD" & between(precio_m2_raw, 3, 80) ~ precio_m2_raw,
+      TRUE ~ NA_real_
+    )
+  ) |>
+  select(
+    fecha_relevamiento,
+    operacion,
+    id_aviso,
+    barrio,
+    barrio_key,
+    direccion_raw,
+    titulo,
+    inmobiliaria,
+    tipo_anunciante,
+    moneda,
+    precio,
+    m2_cubiertos,
+    precio_m2,
+    ambientes,
+    dormitorios,
+    banos,
+    destacado,
+    url
+  )
+
+# 5. Consolidar en data/historico_rosario.rds (reemplazando el mismo mes si ya existía)
 ruta_historico <- "data/historico_rosario.rds"
+mes_procesado <- format(max(datos_limpios$fecha_relevamiento), "%Y-%m")
 
 if (file.exists(ruta_historico)) {
   historico_previo <- read_rds(ruta_historico) |>
-    filter(format(fecha_relevamiento, "%Y-%m") != format(unique(limpio$fecha_relevamiento)[1], "%Y-%m"))
-  historico_final <- bind_rows(historico_previo, limpio)
+    filter(format(as.Date(fecha_relevamiento), "%Y-%m") != mes_procesado)
+
+  historico_actualizado <- bind_rows(historico_previo, datos_limpios) |>
+    arrange(fecha_relevamiento, operacion, barrio, id_aviso)
 } else {
-  historico_final <- limpio
+  historico_actualizado <- datos_limpios |>
+    arrange(fecha_relevamiento, operacion, barrio, id_aviso)
 }
 
-write_rds(historico_final, ruta_historico)
-cat("Histórico actualizado. Total de registros acumulados:", nrow(historico_final), "\n")
+write_rds(historico_actualizado, ruta_historico)
+
+# 6. Auditoría de calidad en consola
+cat("\n====================================================================\n")
+cat("RESUMEN DE LIMPIEZA Y CONSOLIDACIÓN (", mes_procesado, ")\n", sep = "")
+cat("====================================================================\n")
+
+datos_limpios |>
+  group_by(operacion, moneda) |>
+  summarise(
+    avisos_validos = n(),
+    con_barrio_pct = round(mean(barrio != "Sin especificar") * 100, 1),
+    con_m2_valido_pct = round(mean(!is.na(precio_m2)) * 100, 1),
+    mediana_precio = median(precio, na.rm = TRUE),
+    mediana_m2 = median(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  print()
+
+cat("\nTop 8 inmobiliarias por volumen de publicaciones activas:\n")
+datos_limpios |>
+  filter(inmobiliaria != "Sin especificar") |>
+  count(inmobiliaria, sort = TRUE) |>
+  head(8) |>
+  print()
+
+cat("\nHistórico actualizado en:", ruta_historico, "-> Total acumulado:", nrow(historico_actualizado), "registros.\n")
