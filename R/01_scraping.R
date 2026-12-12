@@ -1,5 +1,5 @@
 # ==============================================================================
-# R/01_scraping.R - Extracción mensual por barrio y auditoría de cobertura (ML)
+# R/01_scraping.R - Extracción mensual por barrio con bisección por precio (ML)
 # ==============================================================================
 
 library(chromote)
@@ -83,6 +83,7 @@ extraer_slugs_sidebar <- function(html_doc, operacion) {
   slugs_detectados <- str_match(links, patron_url)[, 2] |>
     na.omit() |>
     unique()
+
   # Descartar filtros de tipo de anunciante y localidades vecinas
   slugs_invalidos <- c(
     "inmobiliaria", "dueno-directo", "funes", "granadero-baigorria",
@@ -127,11 +128,13 @@ extraer_tarjetas_ml <- function(html_doc, operacion, pagina, barrio_filtro) {
       }
       n_partes <- length(partes_ubic)
 
-      barrio_tarjeta <- case_when(
-        n_partes >= 4 ~ partes_ubic[n_partes - 2],
-        n_partes == 3 ~ partes_ubic[1],
-        TRUE ~ NA_character_
-      )
+      barrio_tarjeta <- if (n_partes >= 4) {
+        partes_ubic[n_partes - 2]
+      } else if (n_partes == 3) {
+        partes_ubic[1]
+      } else {
+        NA_character_
+      }
 
       # Si la tarjeta omite el barrio, heredarlo del filtro activo de búsqueda
       barrio_final <- coalesce(barrio_tarjeta, barrio_filtro)
@@ -208,8 +211,118 @@ extraer_tarjetas_ml <- function(html_doc, operacion, pagina, barrio_filtro) {
     })
 }
 
+# Navegar a una URL y leer su HTML + tarjetas con reintento ante carga lenta
+leer_pagina_ml <- function(b, url, operacion, pagina, barrio_nombre) {
+  b$Page$navigate(url)
+  Sys.sleep(runif(1, 3.0, 4.6))
+
+  doc <- b$DOM$getDocument()
+  html_doc <- read_html(b$DOM$getOuterHTML(nodeId = doc$root$nodeId)$outerHTML)
+  df <- extraer_tarjetas_ml(html_doc, operacion = operacion, pagina = pagina, barrio_filtro = barrio_nombre)
+
+  # Si la página vino vacía por demora de renderizado, esperar 3 s y releer una vez
+  if (nrow(df) == 0) {
+    Sys.sleep(3.0)
+    doc <- b$DOM$getDocument()
+    html_doc <- read_html(b$DOM$getOuterHTML(nodeId = doc$root$nodeId)$outerHTML)
+    df <- extraer_tarjetas_ml(html_doc, operacion = operacion, pagina = pagina, barrio_filtro = barrio_nombre)
+  }
+
+  list(html = html_doc, df = df)
+}
+
+# Bisección recursiva (Divide y Vencerás) por rango de precio para superar el techo de 2.016 avisos
+scrapear_barrio_biseccion_precio <- function(b, operacion, slug, barrio_nombre, max_paginas_limite = 42L) {
+  max_avisos_tramo <- max_paginas_limite * 48L
+  url_base <- paste0("https://inmuebles.mercadolibre.com.ar/departamentos/", operacion, "/santa-fe/rosario/", slug, "/")
+
+  # En alquiler se barren ARS y USD; en venta se barre USD
+  cola <- if (operacion == "venta") {
+    list(list(min = 0, max = 3000000, moneda = "USD"))
+  } else {
+    list(
+      list(min = 0, max = 15000000, moneda = "ARS"),
+      list(min = 0, max = 20000, moneda = "USD")
+    )
+  }
+
+  datos_tramos <- list()
+  paginas_extra <- 0L
+
+  cat(sprintf(
+    "   -> Activando bisección por precio en [%s | %s]...\n",
+    toupper(operacion), barrio_nombre
+  ))
+
+  while (length(cola) > 0) {
+    tramo <- cola[[1]]
+    cola <- cola[-1]
+
+    min_p <- tramo$min
+    max_p <- tramo$max
+    moneda_t <- tramo$moneda
+    paso_minimo <- if (moneda_t == "USD") 500 else 5000
+
+    sufijo_precio <- sprintf("_PriceRange_%.0f%s-%.0f%s", min_p, moneda_t, max_p, moneda_t)
+    url_tramo_1 <- paste0(url_base, sufijo_precio, "_NoIndex_True")
+
+    lectura_1 <- tryCatch(
+      leer_pagina_ml(b, url_tramo_1, operacion = operacion, pagina = 1L, barrio_nombre = barrio_nombre),
+      error = function(e) NULL
+    )
+    if (is.null(lectura_1)) next
+
+    paginas_extra <- paginas_extra + 1L
+    pub_tramo <- extraer_total_anuncios(lectura_1$html)
+
+    if (is.na(pub_tramo) || pub_tramo == 0 || nrow(lectura_1$df) == 0) next
+
+    # Si el sub-rango sigue superando 2.016 avisos, dividir en dos mitades
+    if (pub_tramo > max_avisos_tramo && (max_p - min_p) > paso_minimo) {
+      mid <- floor((min_p + max_p) / 2)
+      cola <- c(
+        list(
+          list(min = min_p, max = mid, moneda = moneda_t),
+          list(min = mid + 1, max = max_p, moneda = moneda_t)
+        ),
+        cola
+      )
+      next
+    }
+
+    cat(sprintf(
+      "      * Tramo %.0f-%.0f %s: %d avisos\n",
+      min_p, max_p, moneda_t, pub_tramo
+    ))
+
+    datos_tramos[[length(datos_tramos) + 1]] <- lectura_1$df
+    max_pags_tramo <- min(ceiling(pub_tramo / 48), max_paginas_limite)
+
+    if (max_pags_tramo >= 2L) {
+      for (pag in seq(2L, max_pags_tramo)) {
+        desde <- (pag - 1L) * 48L + 1L
+        url_pag <- paste0(url_base, "_Desde_", desde, sufijo_precio, "_NoIndex_True")
+
+        lectura_p <- tryCatch(
+          leer_pagina_ml(b, url_pag, operacion = operacion, pagina = pag, barrio_nombre = barrio_nombre),
+          error = function(e) NULL
+        )
+        if (is.null(lectura_p)) next
+
+        paginas_extra <- paginas_extra + 1L
+        if (nrow(lectura_p$df) == 0) break
+
+        datos_tramos[[length(datos_tramos) + 1]] <- lectura_p$df
+      }
+    }
+  }
+
+  df_bisec <- bind_rows(datos_tramos)
+  list(datos = df_bisec, paginas = paginas_extra)
+}
+
 # Scrapear un barrio específico y devolver sus datos + registro de auditoría
-scrapear_barrio_ml <- function(b, operacion, slug, barrio_nombre, max_paginas_limite = 42) {
+scrapear_barrio_ml <- function(b, operacion, slug, barrio_nombre, max_paginas_limite = 42L) {
   url_barrio <- paste0("https://inmuebles.mercadolibre.com.ar/departamentos/", operacion, "/santa-fe/rosario/", slug, "/")
 
   nav_ok <- tryCatch({
@@ -266,7 +379,7 @@ scrapear_barrio_ml <- function(b, operacion, slug, barrio_nombre, max_paginas_li
   html_1 <- read_html(b$DOM$getOuterHTML(nodeId = doc_1$root$nodeId)$outerHTML)
   total_publicados <- extraer_total_anuncios(html_1)
 
-  df_pag_1 <- extraer_tarjetas_ml(html_1, operacion = operacion, pagina = 1, barrio_filtro = barrio_nombre)
+  df_pag_1 <- extraer_tarjetas_ml(html_1, operacion = operacion, pagina = 1L, barrio_filtro = barrio_nombre)
 
   if (nrow(df_pag_1) == 0 || (!is.na(total_publicados) && total_publicados == 0)) {
     return(list(
@@ -296,28 +409,24 @@ scrapear_barrio_ml <- function(b, operacion, slug, barrio_nombre, max_paginas_li
   resultados <- list(df_pag_1)
   paginas_leidas <- 1L
 
-  if (max_paginas >= 2) {
-    for (pag in seq(2, max_paginas)) {
-      desde <- (pag - 1) * 48 + 1
+  if (max_paginas >= 2L) {
+    for (pag in seq(2L, max_paginas)) {
+      desde <- (pag - 1L) * 48L + 1L
       url_pag <- paste0(url_barrio, "_Desde_", desde, "_NoIndex_True")
 
-      df_pag <- tryCatch({
-        b$Page$navigate(url_pag)
-        Sys.sleep(runif(1, 3.0, 4.8))
+      lectura <- tryCatch(
+        leer_pagina_ml(b, url_pag, operacion = operacion, pagina = pag, barrio_nombre = barrio_nombre),
+        error = function(e) {
+          warning(sprintf("[%s - %s] Error en página %d: %s", toupper(operacion), barrio_nombre, pag, e$message))
+          NULL
+        }
+      )
 
-        doc <- b$DOM$getDocument()
-        html_pag <- read_html(b$DOM$getOuterHTML(nodeId = doc$root$nodeId)$outerHTML)
-        extraer_tarjetas_ml(html_pag, operacion = operacion, pagina = pag, barrio_filtro = barrio_nombre)
-      }, error = function(e) {
-        warning(sprintf("[%s - %s] Error en página %d: %s", toupper(operacion), barrio_nombre, pag, e$message))
-        NULL
-      })
-
-      if (is.null(df_pag)) next
+      if (is.null(lectura)) next
       paginas_leidas <- paginas_leidas + 1L
 
-      if (nrow(df_pag) == 0) break
-      resultados[[pag]] <- df_pag
+      if (nrow(lectura$df) == 0) break
+      resultados[[pag]] <- lectura$df
     }
   }
 
@@ -326,19 +435,42 @@ scrapear_barrio_ml <- function(b, operacion, slug, barrio_nombre, max_paginas_li
 
   n_publicados <- coalesce(total_publicados, nrow(df_unico))
   n_cargados <- nrow(df_unico)
-  diff_avisos <- n_publicados - n_cargados
   cob_pct <- if (n_publicados > 0) round((n_cargados / n_publicados) * 100, 1) else NA_real_
 
+  # Disparar bisección por precio si supera 2.016 avisos o cobertura < 80%
+  uso_biseccion <- FALSE
+  if (n_publicados > (max_paginas_limite * 48L) || (!is.na(cob_pct) && cob_pct < 80)) {
+    res_bisec <- scrapear_barrio_biseccion_precio(
+      b = b,
+      operacion = operacion,
+      slug = slug,
+      barrio_nombre = barrio_nombre,
+      max_paginas_limite = max_paginas_limite
+    )
+
+    if (nrow(res_bisec$datos) > 0) {
+      uso_biseccion <- TRUE
+      df_bruto <- bind_rows(df_bruto, res_bisec$datos)
+      df_unico <- df_bruto |> distinct(id_aviso, .keep_all = TRUE)
+      paginas_leidas <- paginas_leidas + res_bisec$paginas
+      n_cargados <- nrow(df_unico)
+      cob_pct <- if (n_publicados > 0) round((n_cargados / n_publicados) * 100, 1) else NA_real_
+    }
+  }
+
+  diff_avisos <- n_publicados - n_cargados
+
   nota_auditoria <- case_when(
-    n_publicados > 2016 ~ "Tope público ML (máx. 42 págs / 2.016 avisos)",
+    uso_biseccion && cob_pct >= 95 ~ "Completa (con bisección por precio)",
+    uso_biseccion ~ "Alta (bisección por precio aplicada)",
     cob_pct >= 98 ~ "Completa",
     cob_pct >= 90 ~ "Alta (leve variación durante el recorrido)",
     TRUE ~ "Parcial (avisos pausados o reordenados)"
   )
 
   cat(sprintf(
-    "[%s | %-22s] Publicados: %5d | Cargados: %5d (%5.1f%%) | Págs: %2d/%2d\n",
-    toupper(operacion), barrio_nombre, n_publicados, n_cargados, cob_pct, paginas_leidas, max_paginas
+    "[%s | %-22s] Publicados: %5d | Cargados: %5d (%5.1f%%) | Págs: %2d\n",
+    toupper(operacion), barrio_nombre, n_publicados, n_cargados, cob_pct, paginas_leidas
   ))
 
   list(
@@ -371,8 +503,10 @@ scrapear_operacion_por_barrios <- function(b, operacion = "alquiler") {
   html_gen <- read_html(b$DOM$getOuterHTML(nodeId = doc_gen$root$nodeId)$outerHTML)
 
   total_general_pagina <- extraer_total_anuncios(html_gen)
-  cat(sprintf("[%s] Total general anunciado en Rosario: %s publicaciones\n",
-              toupper(operacion), format(total_general_pagina, big.mark = ".")))
+  cat(sprintf(
+    "[%s] Total general anunciado en Rosario: %s publicaciones\n",
+    toupper(operacion), format(total_general_pagina, big.mark = ".", decimal.mark = ",")
+  ))
 
   # Combinar barrios detectados en la barra lateral + catálogo base sin repetir slugs
   slugs_sidebar <- extraer_slugs_sidebar(html_gen, operacion)
