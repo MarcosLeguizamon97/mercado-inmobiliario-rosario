@@ -340,6 +340,10 @@ coords_barrios <- tribble(
   "Tablada", -32.9740, -60.6310,
   "La Florida", -32.8910, -60.6850,
   "Lisandro de la Torre", -32.9120, -60.6810
+  "Barrio Parque", -32.9535, -60.6595,
+  "Jorge Cura", -32.9765, -60.6535,
+  "Cinco Esquinas", -32.9545, -60.6765
+
 )
 
 datos_mapa <- coords_barrios |>
