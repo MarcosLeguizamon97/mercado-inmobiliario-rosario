@@ -103,7 +103,7 @@ body {
 ```
 
 ```{r setup}
-url_utils <- paste0("https://raw.githubusercontent.com/", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
+url_utils <- paste0("[https://raw.githubusercontent.com/](https://raw.githubusercontent.com/)", "MarcosLeguizamon97/r-utils/main/cargar_todo.R")
 try(source(url_utils), silent = TRUE)
 
 library(tidyverse)
@@ -124,13 +124,12 @@ ic95_bootstrap <- function(x, n_boot = 1000) {
   medias_boot <- replicate(n_boot, mean(sample(x, replace = TRUE)))
   as.numeric(quantile(medias_boot, probs = c(0.025, 0.975), names = FALSE))
 }
-# Formateador numérico sin símbolo de moneda en las celdas
+
 fmt_num <- function(x, dec = 0) {
-  format(round(x, dec), big.mark = ".", decimal.mark = ",", nsmall = dec, trim = TRUE)
+  ifelse(is.na(x), "—", format(round(x, dec), big.mark = ".", decimal.mark = ",", nsmall = dec, trim = TRUE))
 }
 
-# Función general de métricas estadísticas por barrio
-calcular_metricas_barrio <- function(df, var_objetivo, min_n = 10) {
+calcular_metricas_barrio <- function(df, var_objetivo) {
   df |>
     filter(barrio != "Sin especificar", !is.na(.data[[var_objetivo]])) |>
     group_by(barrio) |>
@@ -144,7 +143,6 @@ calcular_metricas_barrio <- function(df, var_objetivo, min_n = 10) {
       minimo = min(.data[[var_objetivo]], na.rm = TRUE),
       .groups = "drop"
     ) |>
-    filter(n >= min_n) |>
     mutate(
       ic_inf = map_dbl(ic, 1),
       ic_sup = map_dbl(ic, 2)
@@ -155,9 +153,10 @@ calcular_metricas_barrio <- function(df, var_objetivo, min_n = 10) {
 
 # Excluir filtros no barriales o localidades externas
 no_barrios <- c(
-  "Sin especificar", "Inmobiliaria", "Dueno Directo", "Dueño Directo",
+  "Sin especificar", "Fuera de Rosario", "Inmobiliaria", "Dueno Directo", "Dueño Directo",
   "Funes", "Granadero Baigorria", "Pueblo Esther", "Zavalla",
-  "Ibarlucea", "Roldán", "Pérez", "Villa Gobernador Gálvez"
+  "Ibarlucea", "Roldán", "Pérez", "Villa Gobernador Gálvez",
+  "Arroyo Seco", "La Carolina"
 )
 
 # Universos analíticos
@@ -167,24 +166,9 @@ alq_ars <- datos |>
 venta_usd <- datos |>
   filter(operacion == "venta", moneda == "USD", !is.na(precio_m2), !barrio %in% no_barrios)
 
-# Resúmenes por barrio
-resumen_alq <- calcular_metricas_barrio(alq_ars, "precio", min_n = 10)
-resumen_venta <- calcular_metricas_barrio(venta_usd, "precio_m2", min_n = 10)
-
-# Cargar auditoría del mes (Publicados en ML vs. Cargados) filtrando solo barrios de Rosario
-archivo_auditoria <- sprintf("data/raw/%s_auditoria_scraping.csv", format(mes_actual, "%Y-%m"))
-slugs_excluir <- c(
-  "inmobiliaria", "dueno-directo", "funes", "granadero-baigorria",
-  "pueblo-esther", "zavalla", "ibarlucea", "roldan", "perez", "villa-gobernador-galvez"
-)
-
-auditoria_mes <- if (file.exists(archivo_auditoria)) {
-  read_csv(archivo_auditoria, show_col_types = FALSE) |>
-    filter(!slug %in% slugs_excluir, !is.na(anuncios_publicados), anuncios_publicados > 0) |>
-    arrange(operacion, desc(anuncios_publicados))
-} else {
-  tibble(operacion = character(), barrio_filtro = character(), anuncios_publicados = integer(), anuncios_cargados = integer())
-}
+# Resúmenes por barrio (sin filtro mínimo de publicaciones)
+resumen_alq <- calcular_metricas_barrio(alq_ars, "precio")
+resumen_venta <- calcular_metricas_barrio(venta_usd, "precio_m2")
 
 # Indicadores globales del mes
 med_alq_global <- dollar(median(alq_ars$precio, na.rm = TRUE), prefix = "$", big.mark = ".", decimal.mark = ",")
@@ -198,12 +182,12 @@ barrios_cubiertos <- n_distinct(c(resumen_alq$barrio, resumen_venta$barrio))
 <div class="hero-banner">
   <h2>Pulso Inmobiliario de Rosario — Edición `r str_to_title(format(mes_actual, "%B %Y"))`</h2>
   <p style="margin-bottom: 0.8rem; opacity: 0.92;">
-    Monitoreo estadístico independiente sobre <strong>`r format(nrow(alq_ars) + nrow(venta_usd), big.mark = ".", decimal.mark = ",")`</strong> propiedades activas en Rosario. 
-    Estimadores robustos (media, mediana, desvío estándar, IC 95% y rangos de mercado) diseñados para tasación, inversión y análisis comercial.
+    Relevamiento mensual sobre <strong>`r format(nrow(alq_ars) + nrow(venta_usd), big.mark = ".", decimal.mark = ",")`</strong> departamentos publicados en Mercado Libre en los barrios de Rosario, segmentados en alquileres en pesos y ventas en dólares. 
+    Su finalidad es ofrecer referencias transparentes de precios, dispersión y rangos por zona para respaldar decisiones de alquiler, compra, tasación e inversión.
   </p>
   <div class="hero-badges">
-    <a href="https://github.com/MarcosLeguizamon97" target="_blank">💻 GitHub: MarcosLeguizamon97</a>
-    <a href="https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario" target="_blank">📂 Código y Metodología</a>
+    <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank">💻 GitHub: MarcosLeguizamon97</a>
+    <a href="[https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario](https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario)" target="_blank">📂 Código y Metodología</a>
     <a href="mailto:marcosleguizamon97@gmail.com">✉️ Contactar al Autor</a>
   </div>
 </div>
@@ -311,7 +295,7 @@ cat(texto_ia)
 
 ## Mapa Interactivo de Rosario
 
-Explora la distribución espacial de los valores de <span class="badge-cat badge-vta">Venta (USD/m²)</span> y <span class="badge-cat badge-alq">Alquiler (ARS)</span> en los principales barrios de la ciudad. La intensidad del verde refleja el valor mediano por m² en venta y el tamaño del círculo representa el volumen de publicaciones.
+Explora la distribución espacial de los valores de <span class="badge-cat badge-vta">Venta (USD/m²)</span> y <span class="badge-cat badge-alq">Alquiler (ARS)</span> en los barrios de la ciudad. La intensidad del verde refleja el valor mediano por m² en venta y el tamaño del círculo representa el volumen de publicaciones.
 
 ```{r mapa-rosario}
 coords_barrios <- tribble(
@@ -324,9 +308,9 @@ coords_barrios <- tribble(
   "Abasto", -32.9615, -60.6425,
   "Echesortu", -32.9485, -60.6720,
   "Lourdes", -32.9460, -60.6560,
-  "Alberto Olmedo", -32.9370, -60.6540,
   "Alberdi", -32.9035, -60.6845,
   "Arroyito", -32.9150, -60.6750,
+  "Lisandro de la Torre", -32.9120, -60.6810,
   "Refinería", -32.9255, -60.6635,
   "Puerto Norte", -32.9235, -60.6580,
   "Fisherton", -32.9270, -60.7330,
@@ -339,11 +323,24 @@ coords_barrios <- tribble(
   "Parque Independencia", -32.9590, -60.6550,
   "Tablada", -32.9740, -60.6310,
   "La Florida", -32.8910, -60.6850,
-  "Lisandro de la Torre", -32.9120, -60.6810
   "Barrio Parque", -32.9535, -60.6595,
   "Jorge Cura", -32.9765, -60.6535,
-  "Cinco Esquinas", -32.9545, -60.6765
-
+  "Cinco Esquinas", -32.9545, -60.6765,
+  "Azcuénaga", -32.9445, -60.6885,
+  "Belgrano", -32.9360, -60.7040,
+  "Empalme Graneros", -32.9185, -60.6995,
+  "Ludueña", -32.9285, -60.6855,
+  "Matheu", -32.9825, -60.6460,
+  "Tiro Suizo", -32.9935, -60.6475,
+  "Saladillo", -33.0055, -60.6355,
+  "Las Heras", -32.9945, -60.6365,
+  "Godoy", -32.9645, -60.7095,
+  "La Cerámica", -32.8935, -60.7025,
+  "Rucci", -32.8850, -60.7070,
+  "Sorrento", -32.8985, -60.6925,
+  "Urquiza", -32.9435, -60.6425,
+  "Las Delicias", -33.0022, -60.6708,
+  "Roque Sáenz Peña", -33.0105, -60.6367
 )
 
 datos_mapa <- coords_barrios |>
@@ -446,29 +443,41 @@ resumen_alq |>
 
 ```{r tabla-alquiler-metricas}
 resumen_alq |>
+  slice_head(n = 10) |>
   transmute(
     Barrio = barrio,
+    `Cant.` = fmt_num(n, 0),
+    `Mínimo (\\$)` = fmt_num(minimo),
     `Media (\\$)` = fmt_num(media),
     `Mediana (\\$)` = fmt_num(mediana),
-    `Desvío (\\$)` = fmt_num(desvio),
-    `IC 95% (\\$)` = paste0("[", fmt_num(ic_inf), " – ", fmt_num(ic_sup), "]"),
     `Máximo (\\$)` = fmt_num(maximo),
-    `Mínimo (\\$)` = fmt_num(minimo)
+    `Desvío (\\$)` = fmt_num(desvio)
   ) |>
   kable()
 ```
 
-### Cobertura de relevamiento por barrio
+```{=html}
+<details>
+<summary style="cursor: pointer; color: #2563EB; font-weight: 600; margin-bottom: 1rem;">Ver todos los barrios</summary>
+```
 
-```{r tabla-alquiler-cobertura}
-auditoria_mes |>
-  filter(operacion == "alquiler") |>
+```{r tabla-alquiler-metricas-resto}
+resumen_alq |>
+  filter(row_number() > 10) |>
   transmute(
-    Barrio = barrio_filtro,
-    `Anuncios por barrio (ML)` = format(anuncios_publicados, big.mark = ".", decimal.mark = ","),
-    `Anuncios cargados` = format(anuncios_cargados, big.mark = ".", decimal.mark = ",")
+    Barrio = barrio,
+    `Cant.` = fmt_num(n, 0),
+    `Mínimo (\\$)` = fmt_num(minimo),
+    `Media (\\$)` = fmt_num(media),
+    `Mediana (\\$)` = fmt_num(mediana),
+    `Máximo (\\$)` = fmt_num(maximo),
+    `Desvío (\\$)` = fmt_num(desvio)
   ) |>
   kable()
+```
+
+```{=html}
+</details>
 ```
 
 ---
@@ -513,29 +522,41 @@ resumen_venta |>
 
 ```{r tabla-venta-metricas}
 resumen_venta |>
+  slice_head(n = 10) |>
   transmute(
     Barrio = barrio,
+    `Cant.` = fmt_num(n, 0),
+    `Mínimo (USD/m²)` = fmt_num(minimo, 2),
     `Media (USD/m²)` = fmt_num(media, 2),
     `Mediana (USD/m²)` = fmt_num(mediana, 2),
-    `Desvío (USD/m²)` = fmt_num(desvio, 2),
-    `IC 95% (USD/m²)` = paste0("[", fmt_num(ic_inf, 2), " – ", fmt_num(ic_sup, 2), "]"),
     `Máximo (USD/m²)` = fmt_num(maximo, 2),
-    `Mínimo (USD/m²)` = fmt_num(minimo, 2)
+    `Desvío (USD/m²)` = fmt_num(desvio, 2)
   ) |>
   kable()
 ```
 
-### Cobertura de relevamiento por barrio
+```{=html}
+<details>
+<summary style="cursor: pointer; color: #2563EB; font-weight: 600; margin-bottom: 1rem;">Ver todos los barrios</summary>
+```
 
-```{r tabla-venta-cobertura}
-auditoria_mes |>
-  filter(operacion == "venta") |>
+```{r tabla-venta-metricas-resto}
+resumen_venta |>
+  filter(row_number() > 10) |>
   transmute(
-    Barrio = barrio_filtro,
-    `Anuncios por barrio (ML)` = format(anuncios_publicados, big.mark = ".", decimal.mark = ","),
-    `Anuncios cargados` = format(anuncios_cargados, big.mark = ".", decimal.mark = ",")
+    Barrio = barrio,
+    `Cant.` = fmt_num(n, 0),
+    `Mínimo (USD/m²)` = fmt_num(minimo, 2),
+    `Media (USD/m²)` = fmt_num(media, 2),
+    `Mediana (USD/m²)` = fmt_num(mediana, 2),
+    `Máximo (USD/m²)` = fmt_num(maximo, 2),
+    `Desvío (USD/m²)` = fmt_num(desvio, 2)
   ) |>
   kable()
+```
+
+```{=html}
+</details>
 ```
 
 ---
@@ -544,13 +565,13 @@ auditoria_mes |>
 <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-top: 4px solid #0F2942; border-radius: 12px; padding: 1.6rem; margin-top: 2rem;">
   <h3 style="margin-top: 0; color: #0F2942; font-size: 1.15rem;">Autoría y Contacto</h3>
   <p style="margin-bottom: 0.8rem; color: #334155;">
-    <strong>Marcos Esteban Leguizamón</strong> — Analista de Datos y Estadística Aplicada (Rosario, Santa Fe).<br>
-    Desarrollo independiente de monitoreo cuantitativo y automatización de inteligencia de mercado inmobiliario.
+    <strong>Marcos Esteban Leguizamón</strong> — Analista de Datos (Rosario, Santa Fe).<br>
+    Relevamiento automatizado y análisis estadístico de la oferta de departamentos en Rosario publicados en Mercado Libre. Desarrollo independiente.
   </p>
   <p style="margin-bottom: 1.2rem;">
     <a href="mailto:marcosleguizamon97@gmail.com" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">✉️ marcosleguizamon97@gmail.com</a>
-    <a href="https://github.com/MarcosLeguizamon97" target="_blank" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">💻 GitHub</a>
-    <a href="https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario" target="_blank" style="color: #2563EB; font-weight: 600; text-decoration: none;">📂 Repositorio del Proyecto</a>
+    <a href="[https://github.com/MarcosLeguizamon97](https://github.com/MarcosLeguizamon97)" target="_blank" style="margin-right: 16px; color: #2563EB; font-weight: 600; text-decoration: none;">💻 GitHub</a>
+    <a href="[https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario](https://github.com/MarcosLeguizamon97/mercado-inmobiliario-rosario)" target="_blank" style="color: #2563EB; font-weight: 600; text-decoration: none;">📂 Repositorio del Proyecto</a>
   </p>
   <hr style="border-top: 1px solid #E2E8F0; margin: 1rem 0;">
   <p style="font-size: 0.85rem; color: #64748B; margin-bottom: 0;">

@@ -49,7 +49,7 @@ normalizar_barrio_comercial <- function(x) {
     stri_trans_general("Latin-ASCII") |>
     str_remove("^barrio\\s+") |>
     str_squish()
-
+  
   nombres_limpios <- c(
     "centro" = "Centro",
     "microcentro" = "Microcentro",
@@ -79,6 +79,7 @@ normalizar_barrio_comercial <- function(x) {
     "espana y hospitales" = "Hospitales",
     "parque independencia" = "Parque Independencia",
     "tablada" = "Tablada",
+    "la tablada" = "Tablada",
     "la florida" = "La Florida",
     "azcuenaga" = "Azcuénaga",
     "belgrano" = "Belgrano",
@@ -89,15 +90,32 @@ normalizar_barrio_comercial <- function(x) {
     "tiro suizo" = "Tiro Suizo",
     "saladillo" = "Saladillo",
     "las heras" = "Las Heras",
+    "general las heras" = "Las Heras",
     "godoy" = "Godoy",
     "la ceramica" = "La Cerámica",
     "rucci" = "Rucci",
     "jose ignacio rucci" = "Rucci",
-    "sorrento" = "Sorrento"
+    "sorrento" = "Sorrento",
+    "urquiza" = "Urquiza",
+    "las delicias" = "Las Delicias",
+    "roque saenz pena" = "Roque Sáenz Peña",
+    "inmobiliaria" = "Sin especificar",
+    "dueno directo" = "Sin especificar",
+    "dueño directo" = "Sin especificar",
+    "funes" = "Fuera de Rosario",
+    "granadero baigorria" = "Fuera de Rosario",
+    "pueblo esther" = "Fuera de Rosario",
+    "zavalla" = "Fuera de Rosario",
+    "ibarlucea" = "Fuera de Rosario",
+    "roldan" = "Fuera de Rosario",
+    "perez" = "Fuera de Rosario",
+    "villa gobernador galvez" = "Fuera de Rosario",
+    "arroyo seco" = "Fuera de Rosario",
+    "la carolina" = "Fuera de Rosario"
   )
-
+  
   resultado <- coalesce(unname(nombres_limpios[clave]), str_to_title(str_squish(x), locale = "es"))
-
+  
   if_else(
     is.na(resultado) | resultado == "" | str_to_lower(resultado) %in% c("rosario", "santa fe", "sin especificar"),
     "Sin especificar",
@@ -122,12 +140,14 @@ datos_limpios <- raw |>
     ),
     barrio = normalizar_barrio_comercial(barrio_candidato),
     barrio_key = if_else(
-      barrio == "Sin especificar",
+      barrio %in% c("Sin especificar", "Fuera de Rosario"),
       NA_character_,
       stri_trans_general(str_to_lower(barrio), "Latin-ASCII")
     ),
     inmobiliaria = if_else(
-      is.na(inmobiliaria) | str_squish(inmobiliaria) == "",
+      is.na(inmobiliaria) |
+        str_squish(inmobiliaria) == "" |
+        str_to_lower(str_squish(inmobiliaria)) == "excelente atención",
       "Sin especificar",
       str_squish(inmobiliaria)
     ),
@@ -139,8 +159,9 @@ datos_limpios <- raw |>
     m2_cubiertos = if_else(between(as.numeric(m2_cubiertos), 15, 600), as.numeric(m2_cubiertos), NA_real_),
     precio = as.numeric(precio)
   ) |>
-  # Filtrar registros inválidos u outliers evidentes de carga en Mercado Libre
+  # Excluir localidades vecinas, registros inválidos u outliers evidentes de Mercado Libre
   filter(
+    barrio != "Fuera de Rosario",
     !is.na(id_aviso),
     !is.na(moneda),
     !is.na(precio),
@@ -188,7 +209,7 @@ mes_procesado <- format(max(datos_limpios$fecha_relevamiento), "%Y-%m")
 if (file.exists(ruta_historico)) {
   historico_previo <- read_rds(ruta_historico) |>
     filter(format(as.Date(fecha_relevamiento), "%Y-%m") != mes_procesado)
-
+  
   historico_actualizado <- bind_rows(historico_previo, datos_limpios) |>
     arrange(fecha_relevamiento, operacion, barrio, id_aviso)
 } else {
