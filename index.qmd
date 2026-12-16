@@ -99,6 +99,7 @@ body {
 }
 .badge-alq { background: #DBEAFE; color: #1E3A8A; }
 .badge-vta { background: #D1FAE5; color: #065F46; }
+.badge-vol { background: #FEF3C7; color: #92400E; }
 </style>
 ```
 
@@ -107,13 +108,16 @@ url_utils <- paste0("[https://raw.githubusercontent.com/](https://raw.githubuser
 try(source(url_utils), silent = TRUE)
 
 library(tidyverse)
+library(stringi)
 library(scales)
 library(knitr)
 library(plotly)
 library(leaflet)
+library(sf)
 
 historico <- read_rds("data/historico_rosario.rds")
 mes_actual <- max(historico$fecha_relevamiento)
+hay_historico <- n_distinct(historico$fecha_relevamiento) > 1
 datos <- historico |> filter(fecha_relevamiento == mes_actual)
 
 # Intervalo de confianza 95% mediante Bootstrap no paramétrico
@@ -127,6 +131,10 @@ ic95_bootstrap <- function(x, n_boot = 1000) {
 
 fmt_num <- function(x, dec = 0) {
   ifelse(is.na(x), "—", format(round(x, dec), big.mark = ".", decimal.mark = ",", nsmall = dec, trim = TRUE))
+}
+
+fmt_ic <- function(inf, sup, dec = 0) {
+  ifelse(is.na(inf) | is.na(sup), "—", paste0(fmt_num(inf, dec), " – ", fmt_num(sup, dec)))
 }
 
 calcular_metricas_barrio <- function(df, var_objetivo) {
@@ -151,6 +159,16 @@ calcular_metricas_barrio <- function(df, var_objetivo) {
     arrange(desc(mediana))
 }
 
+etiquetar_ambientes <- function(x) {
+  case_when(
+    is.na(x) ~ NA_character_,
+    x == 1 ~ "1 ambiente",
+    x == 2 ~ "2 ambientes",
+    x == 3 ~ "3 ambientes",
+    x >= 4 ~ "4 o más ambientes"
+  )
+}
+
 # Excluir filtros no barriales o localidades externas
 no_barrios <- c(
   "Sin especificar", "Fuera de Rosario", "Inmobiliaria", "Dueno Directo", "Dueño Directo",
@@ -166,7 +184,7 @@ alq_ars <- datos |>
 venta_usd <- datos |>
   filter(operacion == "venta", moneda == "USD", !is.na(precio_m2), !barrio %in% no_barrios)
 
-# Resúmenes por barrio (sin filtro mínimo de publicaciones)
+# Resúmenes por barrio
 resumen_alq <- calcular_metricas_barrio(alq_ars, "precio")
 resumen_venta <- calcular_metricas_barrio(venta_usd, "precio_m2")
 
@@ -223,18 +241,15 @@ barrios_cubiertos <- n_distinct(c(resumen_alq$barrio, resumen_venta$barrio))
 
 ::: {.ia-box}
 ```{r ia-resumen, results='asis'}
-# Indicadores medios globales de Rosario
 media_alq_rosario <- fmt_num(mean(alq_ars$precio, na.rm = TRUE))
 media_vta_rosario <- fmt_num(mean(venta_usd$precio_m2, na.rm = TRUE), 2)
 
-# Barrios más caro y más barato según el promedio (media)
 alq_mas_caro <- resumen_alq |> slice_max(media, n = 1, with_ties = FALSE)
 alq_mas_barato <- resumen_alq |> slice_min(media, n = 1, with_ties = FALSE)
 
 vta_mas_caro <- resumen_venta |> slice_max(media, n = 1, with_ties = FALSE)
 vta_mas_barato <- resumen_venta |> slice_min(media, n = 1, with_ties = FALSE)
 
-# Volumen de anuncios por barrio (liderazgo de Centro)
 n_centro_alq <- sum(alq_ars$barrio == "Centro", na.rm = TRUE)
 n_centro_vta <- sum(venta_usd$barrio == "Centro", na.rm = TRUE)
 
@@ -295,108 +310,184 @@ cat(texto_ia)
 
 ## Mapa Interactivo de Rosario
 
-Explora la distribución espacial de los valores de <span class="badge-cat badge-vta">Venta (USD/m²)</span> y <span class="badge-cat badge-alq">Alquiler (ARS)</span> en los barrios de la ciudad. La intensidad del verde refleja el valor mediano por m² en venta y el tamaño del círculo representa el volumen de publicaciones.
+Explora la distribución espacial sobre los polígonos oficiales de Rosario alternando entre <span class="badge-cat badge-vta">Venta (USD/m²)</span>, <span class="badge-cat badge-alq">Alquiler (ARS)</span> y <span class="badge-cat badge-vol">Volumen de oferta</span> desde el selector superior derecho. Los barrios en gris claro no registran oferta activa depurada en el relevamiento actual.
 
 ```{r mapa-rosario}
-coords_barrios <- tribble(
-  ~barrio, ~lat, ~lng,
-  "Centro", -32.9468, -60.6393,
-  "Microcentro", -32.9445, -60.6350,
-  "Macrocentro", -32.9520, -60.6480,
-  "Pichincha", -32.9365, -60.6545,
-  "Martin", -32.9560, -60.6290,
-  "Abasto", -32.9615, -60.6425,
-  "Echesortu", -32.9485, -60.6720,
-  "Lourdes", -32.9460, -60.6560,
-  "Alberdi", -32.9035, -60.6845,
-  "Arroyito", -32.9150, -60.6750,
-  "Lisandro de la Torre", -32.9120, -60.6810,
-  "Refinería", -32.9255, -60.6635,
-  "Puerto Norte", -32.9235, -60.6580,
-  "Fisherton", -32.9270, -60.7330,
-  "República de la Sexta", -32.9630, -60.6285,
-  "Parque España", -32.9395, -60.6380,
-  "Luis Agote", -32.9410, -60.6680,
-  "Remedios de Escalada", -32.9565, -60.6650,
-  "Bella Vista", -32.9610, -60.6680,
-  "Hospitales", -32.9685, -60.6520,
-  "Parque Independencia", -32.9590, -60.6550,
-  "Tablada", -32.9740, -60.6310,
-  "La Florida", -32.8910, -60.6850,
-  "Barrio Parque", -32.9535, -60.6595,
-  "Jorge Cura", -32.9765, -60.6535,
-  "Cinco Esquinas", -32.9545, -60.6765,
-  "Azcuénaga", -32.9445, -60.6885,
-  "Belgrano", -32.9360, -60.7040,
-  "Empalme Graneros", -32.9185, -60.6995,
-  "Ludueña", -32.9285, -60.6855,
-  "Matheu", -32.9825, -60.6460,
-  "Tiro Suizo", -32.9935, -60.6475,
-  "Saladillo", -33.0055, -60.6355,
-  "Las Heras", -32.9945, -60.6365,
-  "Godoy", -32.9645, -60.7095,
-  "La Cerámica", -32.8935, -60.7025,
-  "Rucci", -32.8850, -60.7070,
-  "Sorrento", -32.8985, -60.6925,
-  "Urquiza", -32.9435, -60.6425,
-  "Las Delicias", -33.0022, -60.6708,
-  "Roque Sáenz Peña", -33.0105, -60.6367
-)
+ruta_geo <- "data/geo/barrios_rosario.rds"
+ruta_homolog <- "data/geo/homologacion_poligonos_ml.rds"
 
-datos_mapa <- coords_barrios |>
-  left_join(
-    resumen_venta |> select(barrio, n_vta = n, med_vta = mediana, media_vta = media),
-    by = "barrio"
-  ) |>
-  left_join(
-    resumen_alq |> select(barrio, n_alq = n, med_alq = mediana, media_alq = media),
-    by = "barrio"
-  ) |>
-  filter(!is.na(med_vta) | !is.na(med_alq)) |>
+if (!file.exists(ruta_geo) || !file.exists(ruta_homolog)) {
+  forzar_descarga <- TRUE
+  source("R/00_capa_geografica.R", local = TRUE)
+}
+
+capa_barrios <- read_rds(ruta_geo)
+homologacion_ml <- read_rds(ruta_homolog)
+
+if (!"nombre_comercial_key" %in% names(capa_barrios)) {
+  capa_barrios <- capa_barrios |>
+    mutate(nombre_comercial_key = stri_trans_general(str_to_lower(nombre_comercial), "Latin-ASCII"))
+}
+
+# Agrupar sub-barrios comerciales (Micro/Macrocentro, Puerto Norte/Refinería) hacia su polígono contenedor
+venta_poligono <- venta_usd |>
+  left_join(homologacion_ml, by = c("barrio" = "barrio_ml")) |>
   mutate(
+    barrio_pol = coalesce(nombre_comercial_poligono, barrio),
+    clave_pol = stri_trans_general(str_to_lower(barrio_pol), "Latin-ASCII")
+  ) |>
+  group_by(clave_pol) |>
+  summarise(
+    n_vta = n(),
+    med_vta = median(precio_m2, na.rm = TRUE),
+    media_vta = mean(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+alq_poligono <- alq_ars |>
+  left_join(homologacion_ml, by = c("barrio" = "barrio_ml")) |>
+  mutate(
+    barrio_pol = coalesce(nombre_comercial_poligono, barrio),
+    clave_pol = stri_trans_general(str_to_lower(barrio_pol), "Latin-ASCII")
+  ) |>
+  group_by(clave_pol) |>
+  summarise(
+    n_alq = n(),
+    med_alq = median(precio, na.rm = TRUE),
+    media_alq = mean(precio, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+datos_mapa <- capa_barrios |>
+  st_make_valid() |>
+  st_transform(4326) |>
+  left_join(venta_poligono, by = c("nombre_comercial_key" = "clave_pol")) |>
+  left_join(alq_poligono, by = c("nombre_comercial_key" = "clave_pol")) |>
+  mutate(
+    n_total = coalesce(n_vta, 0L) + coalesce(n_alq, 0L),
+    n_total_col = na_if(n_total, 0L),
+    subtitulo_oficial = ifelse(
+      barrio != nombre_comercial,
+      paste0("<div style='font-size: 11px; color: #64748B;'>Denominación oficial: ", barrio, "</div>"),
+      ""
+    ),
     popup_html = paste0(
-      "<div style='font-family: sans-serif; min-width: 220px;'>",
-      "<strong style='font-size: 14px; color: #0F2942;'>", barrio, "</strong>",
+      "<div style='font-family: sans-serif; min-width: 230px;'>",
+      "<strong style='font-size: 14px; color: #0F2942;'>", nombre_comercial, "</strong>",
+      subtitulo_oficial,
       "<hr style='margin: 5px 0; border-color: #E2E8F0;'>",
       ifelse(!is.na(med_vta),
              paste0("<span style='color: #059669; font-weight: 700;'>● Venta m²:</span> US$ ",
                     format(round(med_vta), big.mark = ".", decimal.mark = ","),
                     " <small style='color: #64748B;'>(Prom: US$ ",
-                    format(round(media_vta), big.mark = ".", decimal.mark = ","), " · ", n_vta, " avisos)</small><br>"), ""),
+                    format(round(media_vta), big.mark = ".", decimal.mark = ","), " · ", n_vta, " avisos)</small><br>"),
+             "<span style='color: #64748B;'>● Venta m²:</span> Sin oferta relevada<br>"),
       ifelse(!is.na(med_alq),
              paste0("<span style='color: #2563EB; font-weight: 700;'>● Alquiler:</span> $ ",
                     format(round(med_alq), big.mark = ".", decimal.mark = ","),
                     " <small style='color: #64748B;'>(Prom: $ ",
-                    format(round(media_alq), big.mark = ".", decimal.mark = ","), " · ", n_alq, " avisos)</small>"), ""),
+                    format(round(media_alq), big.mark = ".", decimal.mark = ","), " · ", n_alq, " avisos)</small><br>"),
+             "<span style='color: #64748B;'>● Alquiler:</span> Sin oferta relevada<br>"),
+      "<div style='margin-top: 4px; font-size: 11px; color: #475569;'>Total activo: <strong>",
+      format(n_total, big.mark = ".", decimal.mark = ","), " avisos</strong></div>",
       "</div>"
     )
   )
 
 paleta_venta <- colorNumeric(
   palette = c("#A7F3D0", "#34D399", "#059669", "#065F46"),
-  domain = datos_mapa$med_vta
+  domain = datos_mapa$med_vta,
+  na.color = "#E2E8F0"
 )
 
-leaflet(datos_mapa, height = 450) |>
+paleta_alq <- colorNumeric(
+  palette = c("#DBEAFE", "#93C5FD", "#2563EB", "#1E3A8A"),
+  domain = datos_mapa$med_alq,
+  na.color = "#E2E8F0"
+)
+
+paleta_vol <- colorBin(
+  palette = c("#FEF3C7", "#FCD34D", "#F59E0B", "#D97706", "#92400E"),
+  domain = datos_mapa$n_total_col,
+  bins = c(1, 10, 50, 250, 1000, 10000),
+  na.color = "#E2E8F0"
+)
+
+estilo_resalte <- highlightOptions(
+  weight = 2.6,
+  color = "#0F2942",
+  fillOpacity = 0.95,
+  bringToFront = TRUE
+)
+
+leaflet(datos_mapa, height = 490) |>
   addProviderTiles(providers$Esri.WorldGrayCanvas) |>
-  setView(lng = -60.655, lat = -32.945, zoom = 13) |>
-  addCircleMarkers(
-    lng = ~lng,
-    lat = ~lat,
-    radius = ~pmax(8, sqrt(coalesce(n_vta, n_alq)) * 1.6),
+  setView(lng = -60.665, lat = -32.945, zoom = 12) |>
+  addPolygons(
+    group = "Venta (USD/m²)",
+    fillColor = ~paleta_venta(med_vta),
+    fillOpacity = ~ifelse(is.na(med_vta), 0.45, 0.82),
     color = "#0F2942",
-    weight = 1.5,
-    fillColor = ~coalesce(paleta_venta(med_vta), "#2563EB"),
-    fillOpacity = 0.88,
+    weight = 1.2,
+    opacity = 0.85,
+    highlightOptions = estilo_resalte,
     popup = ~popup_html,
-    label = ~barrio
+    label = ~nombre_comercial
+  ) |>
+  addPolygons(
+    group = "Alquiler (ARS)",
+    fillColor = ~paleta_alq(med_alq),
+    fillOpacity = ~ifelse(is.na(med_alq), 0.45, 0.82),
+    color = "#0F2942",
+    weight = 1.2,
+    opacity = 0.85,
+    highlightOptions = estilo_resalte,
+    popup = ~popup_html,
+    label = ~nombre_comercial
+  ) |>
+  addPolygons(
+    group = "Volumen de oferta",
+    fillColor = ~paleta_vol(n_total_col),
+    fillOpacity = ~ifelse(is.na(n_total_col), 0.45, 0.82),
+    color = "#0F2942",
+    weight = 1.2,
+    opacity = 0.85,
+    highlightOptions = estilo_resalte,
+    popup = ~popup_html,
+    label = ~nombre_comercial
+  ) |>
+  addLayersControl(
+    baseGroups = c("Venta (USD/m²)", "Alquiler (ARS)", "Volumen de oferta"),
+    options = layersControlOptions(collapsed = FALSE)
   ) |>
   addLegend(
+    group = "Venta (USD/m²)",
     position = "bottomright",
     pal = paleta_venta,
     values = ~med_vta,
     title = "Venta (USD/m²)",
+    na.label = "Sin oferta",
     labFormat = labelFormat(prefix = "US$ ", big.mark = "."),
+    opacity = 0.9
+  ) |>
+  addLegend(
+    group = "Alquiler (ARS)",
+    position = "bottomright",
+    pal = paleta_alq,
+    values = ~med_alq,
+    title = "Alquiler (ARS)",
+    na.label = "Sin oferta",
+    labFormat = labelFormat(prefix = "$ ", big.mark = "."),
+    opacity = 0.9
+  ) |>
+  addLegend(
+    group = "Volumen de oferta",
+    position = "bottomright",
+    pal = paleta_vol,
+    values = ~n_total_col,
+    title = "Avisos activos",
+    na.label = "Sin oferta",
+    labFormat = labelFormat(big.mark = "."),
     opacity = 0.9
   )
 ```
@@ -413,6 +504,7 @@ resumen_alq |>
     etiqueta = paste0(
       "<b>", barrio, "</b><br>",
       "Mediana: $ ", fmt_num(mediana), "<br>",
+      "Promedio: $ ", fmt_num(media), "<br>",
       "Anuncios: ", n
     )
   ) |>
@@ -439,6 +531,32 @@ resumen_alq |>
   config(displayModeBar = FALSE)
 ```
 
+### Segmentación por tipología (ambientes)
+
+```{r tabla-alquiler-tipologia}
+alq_ars |>
+  mutate(tipologia = etiquetar_ambientes(ambientes)) |>
+  filter(!is.na(tipologia)) |>
+  group_by(tipologia) |>
+  summarise(
+    n = n(),
+    sup_med = median(m2_cubiertos, na.rm = TRUE),
+    mediana_alq = median(precio, na.rm = TRUE),
+    media_alq = mean(precio, na.rm = TRUE),
+    mediana_m2 = median(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  transmute(
+    Tipología = tipologia,
+    `Cant.` = fmt_num(n, 0),
+    `Sup. mediana (m²)` = fmt_num(sup_med, 0),
+    `Alquiler mediano (\\$)` = fmt_num(mediana_alq),
+    `Alquiler medio (\\$)` = fmt_num(media_alq),
+    `Valor mediano (\\$/m²)` = fmt_num(mediana_m2)
+  ) |>
+  kable()
+```
+
 ### Métricas estadísticas por barrio
 
 ```{r tabla-alquiler-metricas}
@@ -450,6 +568,7 @@ resumen_alq |>
     `Mínimo (\\$)` = fmt_num(minimo),
     `Media (\\$)` = fmt_num(media),
     `Mediana (\\$)` = fmt_num(mediana),
+    `IC 95% (\\$)` = fmt_ic(ic_inf, ic_sup),
     `Máximo (\\$)` = fmt_num(maximo),
     `Desvío (\\$)` = fmt_num(desvio)
   ) |>
@@ -470,6 +589,7 @@ resumen_alq |>
     `Mínimo (\\$)` = fmt_num(minimo),
     `Media (\\$)` = fmt_num(media),
     `Mediana (\\$)` = fmt_num(mediana),
+    `IC 95% (\\$)` = fmt_ic(ic_inf, ic_sup),
     `Máximo (\\$)` = fmt_num(maximo),
     `Desvío (\\$)` = fmt_num(desvio)
   ) |>
@@ -492,6 +612,7 @@ resumen_venta |>
     etiqueta = paste0(
       "<b>", barrio, "</b><br>",
       "Mediana: US$ ", fmt_num(mediana, 2), "/m²<br>",
+      "Promedio: US$ ", fmt_num(media, 2), "/m²<br>",
       "Anuncios: ", n
     )
   ) |>
@@ -518,6 +639,32 @@ resumen_venta |>
   config(displayModeBar = FALSE)
 ```
 
+### Segmentación por tipología (ambientes)
+
+```{r tabla-venta-tipologia}
+venta_usd |>
+  mutate(tipologia = etiquetar_ambientes(ambientes)) |>
+  filter(!is.na(tipologia)) |>
+  group_by(tipologia) |>
+  summarise(
+    n = n(),
+    sup_med = median(m2_cubiertos, na.rm = TRUE),
+    ticket_med = median(precio, na.rm = TRUE),
+    ticket_medio = mean(precio, na.rm = TRUE),
+    mediana_m2 = median(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  transmute(
+    Tipología = tipologia,
+    `Cant.` = fmt_num(n, 0),
+    `Sup. mediana (m²)` = fmt_num(sup_med, 0),
+    `Ticket mediano (USD)` = fmt_num(ticket_med),
+    `Ticket medio (USD)` = fmt_num(ticket_medio),
+    `Valor mediano (USD/m²)` = fmt_num(mediana_m2, 2)
+  ) |>
+  kable()
+```
+
 ### Métricas estadísticas por barrio
 
 ```{r tabla-venta-metricas}
@@ -529,6 +676,7 @@ resumen_venta |>
     `Mínimo (USD/m²)` = fmt_num(minimo, 2),
     `Media (USD/m²)` = fmt_num(media, 2),
     `Mediana (USD/m²)` = fmt_num(mediana, 2),
+    `IC 95% (USD/m²)` = fmt_ic(ic_inf, ic_sup, 2),
     `Máximo (USD/m²)` = fmt_num(maximo, 2),
     `Desvío (USD/m²)` = fmt_num(desvio, 2)
   ) |>
@@ -549,6 +697,7 @@ resumen_venta |>
     `Mínimo (USD/m²)` = fmt_num(minimo, 2),
     `Media (USD/m²)` = fmt_num(media, 2),
     `Mediana (USD/m²)` = fmt_num(mediana, 2),
+    `IC 95% (USD/m²)` = fmt_ic(ic_inf, ic_sup, 2),
     `Máximo (USD/m²)` = fmt_num(maximo, 2),
     `Desvío (USD/m²)` = fmt_num(desvio, 2)
   ) |>
@@ -557,6 +706,140 @@ resumen_venta |>
 
 ```{=html}
 </details>
+```
+
+---
+
+## Estructura de la Oferta y Actores del Mercado
+
+### Canal de comercialización
+
+```{r tabla-canal-anunciante}
+resumen_canal_vta <- venta_usd |>
+  group_by(tipo_anunciante) |>
+  summarise(
+    n_vta = n(),
+    med_vta = median(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+resumen_canal_alq <- alq_ars |>
+  group_by(tipo_anunciante) |>
+  summarise(
+    n_alq = n(),
+    med_alq = median(precio, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+full_join(resumen_canal_vta, resumen_canal_alq, by = "tipo_anunciante") |>
+  mutate(
+    n_vta = coalesce(n_vta, 0L),
+    n_alq = coalesce(n_alq, 0L),
+    total = n_vta + n_alq,
+    part_pct = round((total / sum(total)) * 100, 1)
+  ) |>
+  arrange(desc(total)) |>
+  transmute(
+    `Canal de publicación` = tipo_anunciante,
+    `Avisos totales` = fmt_num(total, 0),
+    `Participación (%)` = fmt_num(part_pct, 1),
+    `Avisos Venta` = fmt_num(n_vta, 0),
+    `Venta mediana (USD/m²)` = fmt_num(med_vta, 2),
+    `Avisos Alquiler` = fmt_num(n_alq, 0),
+    `Alquiler mediano (\\$)` = fmt_num(med_alq)
+  ) |>
+  kable()
+```
+
+### Principales inmobiliarias por volumen de publicaciones
+
+```{r grafico-inmobiliarias}
+universo_oferentes <- bind_rows(
+  venta_usd |> select(inmobiliaria, operacion),
+  alq_ars |> select(inmobiliaria, operacion)
+) |>
+  filter(inmobiliaria != "Sin especificar")
+
+top_inmo_nombres <- universo_oferentes |>
+  count(inmobiliaria, sort = TRUE) |>
+  slice_head(n = 10) |>
+  pull(inmobiliaria)
+
+df_inmo <- universo_oferentes |>
+  filter(inmobiliaria %in% top_inmo_nombres) |>
+  count(inmobiliaria, operacion) |>
+  pivot_wider(names_from = operacion, values_from = n, values_fill = 0L) |>
+  mutate(
+    venta = if ("venta" %in% names(cur_data())) venta else 0L,
+    alquiler = if ("alquiler" %in% names(cur_data())) alquiler else 0L,
+    total = venta + alquiler,
+    inmobiliaria = fct_reorder(inmobiliaria, total)
+  )
+
+plot_ly(df_inmo) |>
+  add_bars(
+    x = ~venta,
+    y = ~inmobiliaria,
+    name = "Venta",
+    orientation = "h",
+    marker = list(color = "#059669"),
+    hovertemplate = "<b>%{y}</b><br>Venta: %{x} avisos<extra></extra>"
+  ) |>
+  add_bars(
+    x = ~alquiler,
+    y = ~inmobiliaria,
+    name = "Alquiler",
+    orientation = "h",
+    marker = list(color = "#2563EB"),
+    hovertemplate = "<b>%{y}</b><br>Alquiler: %{x} avisos<extra></extra>"
+  ) |>
+  layout(
+    barmode = "stack",
+    title = list(text = "<b>Top 10 inmobiliarias con mayor cartera activa en Rosario</b>", font = list(color = "#0F2942"), x = 0),
+    xaxis = list(title = "Cantidad de publicaciones activas", separatethousands = TRUE, gridcolor = "#E2E8F0", fixedrange = TRUE),
+    yaxis = list(title = "", fixedrange = TRUE),
+    legend = list(orientation = "h", x = 0, y = 1.08),
+    dragmode = FALSE,
+    paper_bgcolor = "rgba(0,0,0,0)",
+    plot_bgcolor = "rgba(0,0,0,0)",
+    margin = list(l = 180, t = 65)
+  ) |>
+  config(displayModeBar = FALSE)
+```
+
+```{r seccion-historica-titulo, eval=hay_historico, results='asis'}
+cat("\n---\n\n## Evolución Mensual del Mercado\n\n")
+```
+
+```{r tabla-evolucion-mensual, eval=hay_historico}
+serie_vta <- historico |>
+  filter(operacion == "venta", moneda == "USD", !is.na(precio_m2), !barrio %in% no_barrios) |>
+  group_by(fecha_relevamiento) |>
+  summarise(
+    n_vta = n(),
+    med_vta = median(precio_m2, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+serie_alq <- historico |>
+  filter(operacion == "alquiler", moneda == "ARS", !is.na(precio), !barrio %in% no_barrios) |>
+  group_by(fecha_relevamiento) |>
+  summarise(
+    n_alq = n(),
+    med_alq = median(precio, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+full_join(serie_vta, serie_alq, by = "fecha_relevamiento") |>
+  arrange(desc(fecha_relevamiento)) |>
+  transmute(
+    `Corte mensual` = str_to_title(format(fecha_relevamiento, "%B %Y")),
+    `Avisos Venta` = fmt_num(n_vta, 0),
+    `Venta mediana (USD/m²)` = fmt_num(med_vta, 2),
+    `Avisos Alquiler` = fmt_num(n_alq, 0),
+    `Alquiler mediano (\\$)` = fmt_num(med_alq)
+  ) |>
+  kable()
 ```
 
 ---
@@ -575,7 +858,7 @@ resumen_venta |>
   </p>
   <hr style="border-top: 1px solid #E2E8F0; margin: 1rem 0;">
   <p style="font-size: 0.85rem; color: #64748B; margin-bottom: 0;">
-    <strong>Fuente y Metodología:</strong> Datos extraídos exclusivamente de publicaciones públicas activas de departamentos en <strong>Mercado Libre Inmuebles</strong> (incluyendo tanto inmobiliarias como dueños directos) correspondientes a la ciudad de Rosario, Santa Fe. Los valores expresados reflejan precios de oferta publicada depurados por superficie cubierta válida y no representan precios de cierre de contratos ni escrituraciones.
+    <strong>Fuente y Metodología:</strong> Datos extraídos exclusivamente de publicaciones públicas activas de departamentos en <strong>Mercado Libre Inmuebles</strong> (incluyendo tanto inmobiliarias como dueños directos) correspondientes a la ciudad de Rosario, Santa Fe. Los valores expresados reflejan precios de oferta publicada depurados por superficie cubierta válida (15 a 600 m²) y no representan precios de cierre de contratos ni escrituraciones.
   </p>
 </div>
 ```
