@@ -30,8 +30,8 @@ if (!forzar_descarga && file.exists(ruta_rds) && file.exists(ruta_geojson) && fi
     osmdata::add_osm_feature(key = "admin_level", value = "^(8|9|10)$", value_exact = FALSE)
 
   servidores_osm <- c(
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter"
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass-api.de/api/interpreter"
   )
 
   osm_res <- NULL
@@ -75,6 +75,8 @@ if (!forzar_descarga && file.exists(ruta_rds) && file.exists(ruta_geojson) && fi
       "Espana y Hospitales" = "España y Hospitales",
       "Jose Ignacio Rucci" = "José Ignacio Rucci",
       "Roque Saenz Pena" = "Roque Sáenz Peña"
+      "Latinoámerica" = "Latinoamérica",
+      "Presidente Roque Saenz Peña" = "Presidente Roque Sáenz Peña",
     )
 
     coalesce(unname(correcciones[base]), base)
@@ -146,7 +148,7 @@ if (!forzar_descarga && file.exists(ruta_rds) && file.exists(ruta_geojson) && fi
   nombres_comerciales_map <- c(
     "lisandro de la torre" = "Arroyito",
     "alberto olmedo" = "Pichincha",
-    "general jose de san martin" = "Martin",
+    "general jose de san martin" = "Tablada",
     "las malvinas" = "Puerto Norte / Refinería",
     "nuestra senora de lourdes" = "Lourdes",
     "del abasto" = "Abasto",
@@ -157,7 +159,15 @@ if (!forzar_descarga && file.exists(ruta_rds) && file.exists(ruta_geojson) && fi
     "jose ignacio rucci" = "Rucci",
     "general las heras" = "Las Heras",
     "republica del saladillo" = "Saladillo",
-    "remedios de escalada de san martin" = "Remedios de Escalada"
+    "remedios de escalada de san martin" = "Remedios de Escalada",
+    "rosario centro" = "Centro",
+    "islas malvinas" = "Puerto Norte / Refinería",
+    "domingo matheu" = "Matheu",
+    "general san martin" = "Tablada",
+    "general jose de san martin" = "Tablada",
+    "saladillo sur" = "Saladillo",
+    "presidente roque saenz pena" = "Roque Sáenz Peña",
+    "celedonio escalada" = "La Florida",
   )
 
   barrios_rosario <- barrios_rosario |>
@@ -176,7 +186,8 @@ if (!forzar_descarga && file.exists(ruta_rds) && file.exists(ruta_geojson) && fi
     "Microcentro",   "Centro",
     "Macrocentro",   "Centro",
     "Puerto Norte",  "Puerto Norte / Refinería",
-    "Refinería",     "Puerto Norte / Refinería"
+    "Refinería",     "Puerto Norte / Refinería",
+    "Martin", "Centro"
   )
 
   write_rds(barrios_rosario, ruta_rds)

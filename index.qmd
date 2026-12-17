@@ -100,6 +100,23 @@ body {
 .badge-alq { background: #DBEAFE; color: #1E3A8A; }
 .badge-vta { background: #D1FAE5; color: #065F46; }
 .badge-vol { background: #FEF3C7; color: #92400E; }
+.dataTables_wrapper {
+  font-size: 0.92rem;
+  margin-bottom: 1.5rem;
+}
+table.dataTable thead th {
+  background-color: #F1F5F9;
+  color: #0F2942;
+  border-bottom: 2px solid #CBD5E1 !important;
+  font-weight: 700;
+  white-space: nowrap;
+}
+table.dataTable tbody td {
+  border-bottom: 1px solid #E2E8F0;
+}
+table.dataTable tbody tr:hover {
+  background-color: #F8FAFC !important;
+}
 </style>
 ```
 
@@ -110,32 +127,51 @@ try(source(url_utils), silent = TRUE)
 library(tidyverse)
 library(stringi)
 library(scales)
-library(knitr)
 library(plotly)
 library(leaflet)
 library(sf)
+library(DT)
 
 historico <- read_rds("data/historico_rosario.rds")
 mes_actual <- max(historico$fecha_relevamiento)
 hay_historico <- n_distinct(historico$fecha_relevamiento) > 1
 datos <- historico |> filter(fecha_relevamiento == mes_actual)
 
-# Intervalo de confianza 95% mediante Bootstrap no paramétrico
-ic95_bootstrap <- function(x, n_boot = 1000) {
-  x <- x[!is.na(x)]
-  if (length(x) < 5) return(c(NA_real_, NA_real_))
-  set.seed(123)
-  medias_boot <- replicate(n_boot, mean(sample(x, replace = TRUE)))
-  as.numeric(quantile(medias_boot, probs = c(0.025, 0.975), names = FALSE))
-}
-
 fmt_num <- function(x, dec = 0) {
   ifelse(is.na(x), "—", format(round(x, dec), big.mark = ".", decimal.mark = ",", nsmall = dec, trim = TRUE))
 }
 
-fmt_ic <- function(inf, sup, dec = 0) {
-  ifelse(is.na(inf) | is.na(sup), "—", paste0(fmt_num(inf, dec), " – ", fmt_num(sup, dec)))
+# Formateo numérico argentino en pantalla manteniendo el valor numérico real para ordenar
+render_num <- function(dec = 0) {
+  DT::JS(sprintf(
+    "function(data, type, row) {
+      if (type === 'display') {
+        if (data === null || data === undefined || data === '' || isNaN(Number(data))) return '—';
+        return Number(data).toLocaleString('es-AR', {
+          minimumFractionDigits: %d,
+          maximumFractionDigits: %d
+        });
+      }
+      return data;
+    }",
+    dec, dec
+  ))
 }
+
+idioma_dt <- list(
+  search = "Buscar barrio:",
+  lengthMenu = "Mostrar _MENU_ barrios",
+  info = "Mostrando _START_ a _END_ de _TOTAL_ barrios",
+  infoEmpty = "Sin registros disponibles",
+  infoFiltered = "(filtrado de _MAX_ en total)",
+  zeroRecords = "No se encontraron coincidencias",
+  paginate = list(
+    first = "Primera",
+    previous = "Anterior",
+    `next` = "Siguiente",
+    last = "Última"
+  )
+)
 
 calcular_metricas_barrio <- function(df, var_objetivo) {
   df |>
@@ -146,16 +182,10 @@ calcular_metricas_barrio <- function(df, var_objetivo) {
       media = mean(.data[[var_objetivo]], na.rm = TRUE),
       mediana = median(.data[[var_objetivo]], na.rm = TRUE),
       desvio = sd(.data[[var_objetivo]], na.rm = TRUE),
-      ic = list(ic95_bootstrap(.data[[var_objetivo]])),
       maximo = max(.data[[var_objetivo]], na.rm = TRUE),
       minimo = min(.data[[var_objetivo]], na.rm = TRUE),
       .groups = "drop"
     ) |>
-    mutate(
-      ic_inf = map_dbl(ic, 1),
-      ic_sup = map_dbl(ic, 2)
-    ) |>
-    select(-ic) |>
     arrange(desc(mediana))
 }
 
@@ -329,7 +359,7 @@ if (!"nombre_comercial_key" %in% names(capa_barrios)) {
     mutate(nombre_comercial_key = stri_trans_general(str_to_lower(nombre_comercial), "Latin-ASCII"))
 }
 
-# Agrupar sub-barrios comerciales (Micro/Macrocentro, Puerto Norte/Refinería) hacia su polígono contenedor
+# Agrupar sub-barrios comerciales (Micro/Macrocentro, Martin, Puerto Norte/Refinería) hacia su polígono contenedor
 venta_poligono <- venta_usd |>
   left_join(homologacion_ml, by = c("barrio" = "barrio_ml")) |>
   mutate(
@@ -461,35 +491,62 @@ leaflet(datos_mapa, height = 490) |>
     options = layersControlOptions(collapsed = FALSE)
   ) |>
   addLegend(
-    group = "Venta (USD/m²)",
     position = "bottomright",
     pal = paleta_venta,
     values = ~med_vta,
     title = "Venta (USD/m²)",
+    className = "info legend legend-venta",
     na.label = "Sin oferta",
     labFormat = labelFormat(prefix = "US$ ", big.mark = "."),
     opacity = 0.9
   ) |>
   addLegend(
-    group = "Alquiler (ARS)",
     position = "bottomright",
     pal = paleta_alq,
     values = ~med_alq,
+    bins = 5,
     title = "Alquiler (ARS)",
+    className = "info legend legend-alquiler",
     na.label = "Sin oferta",
     labFormat = labelFormat(prefix = "$ ", big.mark = "."),
     opacity = 0.9
   ) |>
   addLegend(
-    group = "Volumen de oferta",
     position = "bottomright",
     pal = paleta_vol,
     values = ~n_total_col,
     title = "Avisos activos",
+    className = "info legend legend-volumen",
     na.label = "Sin oferta",
     labFormat = labelFormat(big.mark = "."),
     opacity = 0.9
-  )
+  ) |>
+  htmlwidgets::onRender("
+    function(el, x) {
+      var map = this;
+
+      function mostrarLeyenda(nombreCapa) {
+        el.querySelectorAll('.legend-venta, .legend-alquiler, .legend-volumen')
+          .forEach(function(lg) { lg.style.display = 'none'; });
+
+        var sel = '.legend-venta';
+        if (nombreCapa.indexOf('Alquiler') !== -1) {
+          sel = '.legend-alquiler';
+        } else if (nombreCapa.indexOf('Volumen') !== -1) {
+          sel = '.legend-volumen';
+        }
+
+        var activa = el.querySelector(sel);
+        if (activa) activa.style.display = 'block';
+      }
+
+      mostrarLeyenda('Venta');
+
+      map.on('baselayerchange', function(e) {
+        mostrarLeyenda(e.name);
+      });
+    }
+  ")
 ```
 
 ---
@@ -548,56 +605,59 @@ alq_ars |>
   ) |>
   transmute(
     Tipología = tipologia,
-    `Cant.` = fmt_num(n, 0),
-    `Sup. mediana (m²)` = fmt_num(sup_med, 0),
-    `Alquiler mediano (\\$)` = fmt_num(mediana_alq),
-    `Alquiler medio (\\$)` = fmt_num(media_alq),
-    `Valor mediano (\\$/m²)` = fmt_num(mediana_m2)
+    `Cant.` = n,
+    `Sup. mediana (m²)` = sup_med,
+    `Alquiler mediano ($)` = mediana_alq,
+    `Alquiler medio ($)` = media_alq,
+    `Valor mediano ($/m²)` = mediana_m2
   ) |>
-  kable()
+  datatable(
+    rownames = FALSE,
+    class = "hover row-border order-column",
+    options = list(
+      dom = "t",
+      paging = FALSE,
+      order = list(list(0, "asc")),
+      scrollX = TRUE,
+      autoWidth = FALSE,
+      columnDefs = list(
+        list(targets = 0, className = "dt-left"),
+        list(targets = 1:5, type = "num", className = "dt-right", render = render_num(0))
+      )
+    )
+  )
 ```
 
 ### Métricas estadísticas por barrio
 
 ```{r tabla-alquiler-metricas}
 resumen_alq |>
-  slice_head(n = 10) |>
+  arrange(desc(n), desc(mediana)) |>
   transmute(
     Barrio = barrio,
-    `Cant.` = fmt_num(n, 0),
-    `Mínimo (\\$)` = fmt_num(minimo),
-    `Media (\\$)` = fmt_num(media),
-    `Mediana (\\$)` = fmt_num(mediana),
-    `IC 95% (\\$)` = fmt_ic(ic_inf, ic_sup),
-    `Máximo (\\$)` = fmt_num(maximo),
-    `Desvío (\\$)` = fmt_num(desvio)
+    `Cant.` = n,
+    `Mínimo ($)` = minimo,
+    `Media ($)` = media,
+    `Mediana ($)` = mediana,
+    `Máximo ($)` = maximo,
+    `Desvío ($)` = desvio
   ) |>
-  kable()
-```
-
-```{=html}
-<details>
-<summary style="cursor: pointer; color: #2563EB; font-weight: 600; margin-bottom: 1rem;">Ver todos los barrios</summary>
-```
-
-```{r tabla-alquiler-metricas-resto}
-resumen_alq |>
-  filter(row_number() > 10) |>
-  transmute(
-    Barrio = barrio,
-    `Cant.` = fmt_num(n, 0),
-    `Mínimo (\\$)` = fmt_num(minimo),
-    `Media (\\$)` = fmt_num(media),
-    `Mediana (\\$)` = fmt_num(mediana),
-    `IC 95% (\\$)` = fmt_ic(ic_inf, ic_sup),
-    `Máximo (\\$)` = fmt_num(maximo),
-    `Desvío (\\$)` = fmt_num(desvio)
-  ) |>
-  kable()
-```
-
-```{=html}
-</details>
+  datatable(
+    rownames = FALSE,
+    class = "hover row-border order-column",
+    options = list(
+      pageLength = 10,
+      lengthMenu = list(c(10, 25, -1), c("10", "25", "Todos")),
+      order = list(list(1, "desc")),
+      scrollX = TRUE,
+      autoWidth = FALSE,
+      language = idioma_dt,
+      columnDefs = list(
+        list(targets = 0, className = "dt-left"),
+        list(targets = 1:6, type = "num", className = "dt-right", render = render_num(0))
+      )
+    )
+  )
 ```
 
 ---
@@ -656,56 +716,61 @@ venta_usd |>
   ) |>
   transmute(
     Tipología = tipologia,
-    `Cant.` = fmt_num(n, 0),
-    `Sup. mediana (m²)` = fmt_num(sup_med, 0),
-    `Ticket mediano (USD)` = fmt_num(ticket_med),
-    `Ticket medio (USD)` = fmt_num(ticket_medio),
-    `Valor mediano (USD/m²)` = fmt_num(mediana_m2, 2)
+    `Cant.` = n,
+    `Sup. mediana (m²)` = sup_med,
+    `Ticket mediano (USD)` = ticket_med,
+    `Ticket medio (USD)` = ticket_medio,
+    `Valor mediano (USD/m²)` = mediana_m2
   ) |>
-  kable()
+  datatable(
+    rownames = FALSE,
+    class = "hover row-border order-column",
+    options = list(
+      dom = "t",
+      paging = FALSE,
+      order = list(list(0, "asc")),
+      scrollX = TRUE,
+      autoWidth = FALSE,
+      columnDefs = list(
+        list(targets = 0, className = "dt-left"),
+        list(targets = 1:4, type = "num", className = "dt-right", render = render_num(0)),
+        list(targets = 5, type = "num", className = "dt-right", render = render_num(2))
+      )
+    )
+  )
 ```
 
 ### Métricas estadísticas por barrio
 
 ```{r tabla-venta-metricas}
 resumen_venta |>
-  slice_head(n = 10) |>
+  arrange(desc(n), desc(mediana)) |>
   transmute(
     Barrio = barrio,
-    `Cant.` = fmt_num(n, 0),
-    `Mínimo (USD/m²)` = fmt_num(minimo, 2),
-    `Media (USD/m²)` = fmt_num(media, 2),
-    `Mediana (USD/m²)` = fmt_num(mediana, 2),
-    `IC 95% (USD/m²)` = fmt_ic(ic_inf, ic_sup, 2),
-    `Máximo (USD/m²)` = fmt_num(maximo, 2),
-    `Desvío (USD/m²)` = fmt_num(desvio, 2)
+    `Cant.` = n,
+    `Mínimo (USD/m²)` = minimo,
+    `Media (USD/m²)` = media,
+    `Mediana (USD/m²)` = mediana,
+    `Máximo (USD/m²)` = maximo,
+    `Desvío (USD/m²)` = desvio
   ) |>
-  kable()
-```
-
-```{=html}
-<details>
-<summary style="cursor: pointer; color: #2563EB; font-weight: 600; margin-bottom: 1rem;">Ver todos los barrios</summary>
-```
-
-```{r tabla-venta-metricas-resto}
-resumen_venta |>
-  filter(row_number() > 10) |>
-  transmute(
-    Barrio = barrio,
-    `Cant.` = fmt_num(n, 0),
-    `Mínimo (USD/m²)` = fmt_num(minimo, 2),
-    `Media (USD/m²)` = fmt_num(media, 2),
-    `Mediana (USD/m²)` = fmt_num(mediana, 2),
-    `IC 95% (USD/m²)` = fmt_ic(ic_inf, ic_sup, 2),
-    `Máximo (USD/m²)` = fmt_num(maximo, 2),
-    `Desvío (USD/m²)` = fmt_num(desvio, 2)
-  ) |>
-  kable()
-```
-
-```{=html}
-</details>
+  datatable(
+    rownames = FALSE,
+    class = "hover row-border order-column",
+    options = list(
+      pageLength = 10,
+      lengthMenu = list(c(10, 25, -1), c("10", "25", "Todos")),
+      order = list(list(1, "desc")),
+      scrollX = TRUE,
+      autoWidth = FALSE,
+      language = idioma_dt,
+      columnDefs = list(
+        list(targets = 0, className = "dt-left"),
+        list(targets = 1, type = "num", className = "dt-right", render = render_num(0)),
+        list(targets = 2:6, type = "num", className = "dt-right", render = render_num(2))
+      )
+    )
+  )
 ```
 
 ---
@@ -741,14 +806,30 @@ full_join(resumen_canal_vta, resumen_canal_alq, by = "tipo_anunciante") |>
   arrange(desc(total)) |>
   transmute(
     `Canal de publicación` = tipo_anunciante,
-    `Avisos totales` = fmt_num(total, 0),
-    `Participación (%)` = fmt_num(part_pct, 1),
-    `Avisos Venta` = fmt_num(n_vta, 0),
-    `Venta mediana (USD/m²)` = fmt_num(med_vta, 2),
-    `Avisos Alquiler` = fmt_num(n_alq, 0),
-    `Alquiler mediano (\\$)` = fmt_num(med_alq)
+    `Avisos totales` = total,
+    `Participación (%)` = part_pct,
+    `Avisos Venta` = n_vta,
+    `Venta mediana (USD/m²)` = med_vta,
+    `Avisos Alquiler` = n_alq,
+    `Alquiler mediano ($)` = med_alq
   ) |>
-  kable()
+  datatable(
+    rownames = FALSE,
+    class = "hover row-border order-column",
+    options = list(
+      dom = "t",
+      paging = FALSE,
+      order = list(list(1, "desc")),
+      scrollX = TRUE,
+      autoWidth = FALSE,
+      columnDefs = list(
+        list(targets = 0, className = "dt-left"),
+        list(targets = c(1, 3, 5, 6), type = "num", className = "dt-right", render = render_num(0)),
+        list(targets = 2, type = "num", className = "dt-right", render = render_num(1)),
+        list(targets = 4, type = "num", className = "dt-right", render = render_num(2))
+      )
+    )
+  )
 ```
 
 ### Principales inmobiliarias por volumen de publicaciones
@@ -768,10 +849,13 @@ top_inmo_nombres <- universo_oferentes |>
 df_inmo <- universo_oferentes |>
   filter(inmobiliaria %in% top_inmo_nombres) |>
   count(inmobiliaria, operacion) |>
-  pivot_wider(names_from = operacion, values_from = n, values_fill = 0L) |>
+  pivot_wider(names_from = operacion, values_from = n, values_fill = 0L)
+
+if (!"venta" %in% names(df_inmo)) df_inmo$venta <- 0L
+if (!"alquiler" %in% names(df_inmo)) df_inmo$alquiler <- 0L
+
+df_inmo <- df_inmo |>
   mutate(
-    venta = if ("venta" %in% names(cur_data())) venta else 0L,
-    alquiler = if ("alquiler" %in% names(cur_data())) alquiler else 0L,
     total = venta + alquiler,
     inmobiliaria = fct_reorder(inmobiliaria, total)
   )
@@ -834,12 +918,29 @@ full_join(serie_vta, serie_alq, by = "fecha_relevamiento") |>
   arrange(desc(fecha_relevamiento)) |>
   transmute(
     `Corte mensual` = str_to_title(format(fecha_relevamiento, "%B %Y")),
-    `Avisos Venta` = fmt_num(n_vta, 0),
-    `Venta mediana (USD/m²)` = fmt_num(med_vta, 2),
-    `Avisos Alquiler` = fmt_num(n_alq, 0),
-    `Alquiler mediano (\\$)` = fmt_num(med_alq)
+    `Avisos Venta` = n_vta,
+    `Venta mediana (USD/m²)` = med_vta,
+    `Avisos Alquiler` = n_alq,
+    `Alquiler mediano ($)` = med_alq,
+    fecha_ord = as.numeric(fecha_relevamiento)
   ) |>
-  kable()
+  datatable(
+    rownames = FALSE,
+    class = "hover row-border order-column",
+    options = list(
+      dom = "t",
+      paging = FALSE,
+      order = list(list(0, "desc")),
+      scrollX = TRUE,
+      autoWidth = FALSE,
+      columnDefs = list(
+        list(targets = 0, className = "dt-left", orderData = list(5)),
+        list(targets = c(1, 3, 4), type = "num", className = "dt-right", render = render_num(0)),
+        list(targets = 2, type = "num", className = "dt-right", render = render_num(2)),
+        list(targets = 5, type = "num", visible = FALSE, searchable = FALSE)
+      )
+    )
+  )
 ```
 
 ---
