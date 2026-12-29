@@ -1035,14 +1035,17 @@ fig_top10_pct <- fig_top10_pct |>
       range = c(0, 100),
       zeroline = FALSE,
       gridcolor = "#E2E8F0",
+      fixedrange = TRUE,
       tickfont = list(color = "#475569")
     ),
     yaxis = list(
       title = "",
       categoryorder = "array",
       categoryarray = levels_y,
+      fixedrange = TRUE,
       tickfont = list(color = "#0F2942", size = 11)
     ),
+    dragmode = FALSE,
     legend = list(
       orientation = "h",
       x = 0,
@@ -1060,7 +1063,7 @@ fig_top10_pct <- fig_top10_pct |>
     uniformtext = list(minsize = 9, mode = "hide"),
     margin = list(l = 210, t = 85, r = 20, b = 50)
   ) |>
-  config(displaylogo = FALSE)
+  config(displaylogo = FALSE, displayModeBar = FALSE)
 
 fig_top10_pct
 ```
