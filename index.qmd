@@ -783,149 +783,167 @@ resumen_venta |>
 
 ## Estructura de la Oferta y Actores del Mercado
 
+### Principales inmobiliarias por volumen y composición
 
-
-### Principales inmobiliarias por volumen de publicaciones
-
-```{r grafico-top10-inmobiliarias}
+```{r im-helpers-datos}
 #| message: false
 #| warning: false
 
-# 1. Cargar histórico y definir filtros
 datos <- read_rds("data/historico_rosario.rds")
 mes_reciente <- format(max(as.Date(datos$fecha_relevamiento), na.rm = TRUE), "%Y-%m")
-operacion_filtro <- "venta"   # Usar "venta", "alquiler" o NULL para ver todas
+operacion_filtro <- "venta"
 
-# 2. Filtrar avisos por mes y operación
+im_fmt_num <- function(x, dec = 0) {
+  formatC(x, format = "f", digits = dec, decimal.mark = ",", big.mark = ".")
+}
+im_fmt_pct <- function(x, dec = 1) {
+  paste0(im_fmt_num(x, dec), "%")
+}
+im_limpiar_nombre <- function(x) {
+  out <- stringr::str_squish(as.character(x))
+  es_mayus <- !is.na(out) & out == stringr::str_to_upper(out) & grepl("[A-ZÁÉÍÓÚÑ]", out)
+  out[es_mayus] <- stringr::str_to_title(out[es_mayus])
+  out <- stringr::str_replace_all(out, "\\b(Cc|Ma|Dm|Sa|Srl|Sh)\\b", toupper)
+  out <- stringr::str_replace_all(out, "(?<=\\s)(De|Del|La|Las|Los|Y)(?=\\s)", tolower)
+  stringr::str_replace_all(out, "\\bO'feely\\b", "O'Feely")
+}
+im_nombre_corto <- function(x) {
+  stringr::str_squish(stringr::str_remove(x, "(?i)\\s+(Propiedades|Inmobiliaria)$"))
+}
+
 datos_mes_op <- datos |>
   filter(
     format(as.Date(fecha_relevamiento), "%Y-%m") == mes_reciente,
     if (!is.null(operacion_filtro)) tolower(operacion) == tolower(operacion_filtro) else TRUE
   )
 
-inmob_fuentes_barrio_txt <- if ("fuente_barrio" %in% names(datos_mes_op)) {
-  if (nrow(datos_mes_op) == 0) {
-    ""
-  } else {
-    porcentaje_fuente <- function(fuente) {
-      formatC(
-        sum(datos_mes_op$fuente_barrio == fuente, na.rm = TRUE) /
-          nrow(datos_mes_op) * 100,
-        format = "f",
-        digits = 1,
-        decimal.mark = ","
-      )
-    }
+inmob_label_op <- if (is.null(operacion_filtro)) "venta y alquiler" else tolower(operacion_filtro)
+im_es_venta <- is.null(operacion_filtro) || tolower(operacion_filtro) == "venta"
+im_unidad_m2 <- if (im_es_venta) "USD/m²" else "ARS/m²"
 
-    paste0(
-      "La asignación de barrio provino de la tarjeta en ",
-      porcentaje_fuente("tarjeta"),
-      "%, de geocodificación en ",
-      porcentaje_fuente("geocodificado"),
-      "% y del filtro de búsqueda en ",
-      porcentaje_fuente("filtro"),
-      "% de los avisos del período."
-    )
-  }
+inmob_fuentes_barrio_txt <- if ("fuente_barrio" %in% names(datos_mes_op) && nrow(datos_mes_op) > 0) {
+  pct_f <- function(f) im_fmt_num(sum(datos_mes_op$fuente_barrio == f, na.rm = TRUE) / nrow(datos_mes_op) * 100, 1)
+  paste0(
+    "La asignación de barrio provino de la tarjeta en ", pct_f("tarjeta"),
+    "%, de geocodificación en ", pct_f("geocodificado"),
+    "% y del filtro de búsqueda en ", pct_f("filtro"), "% de los avisos del período."
+  )
 } else {
   ""
 }
 
+inmob_sin_esp_pct <- datos_mes_op |>
+  summarise(pct = mean(is.na(inmobiliaria) | inmobiliaria == "Sin especificar") * 100) |>
+  pull(pct) |>
+  im_fmt_num(1)
+
 base_inmob <- datos_mes_op |>
-  filter(
-    !is.na(inmobiliaria),
-    inmobiliaria != "Sin especificar",
-    !is.na(ambientes)
-  ) |>
+  filter(!is.na(inmobiliaria), inmobiliaria != "Sin especificar", !is.na(ambientes)) |>
   mutate(
+    inmob_lbl = im_limpiar_nombre(inmobiliaria),
+    inmob_short = im_nombre_corto(inmob_lbl),
     ambientes_grp = case_when(
       ambientes == 1 ~ "1 amb.",
       ambientes == 2 ~ "2 amb.",
       ambientes == 3 ~ "3 amb.",
       ambientes >= 4 ~ "4+ amb."
-    ) |>
-      factor(levels = c("1 amb.", "2 amb.", "3 amb.", "4+ amb."))
-  )
+    ) |> factor(levels = c("1 amb.", "2 amb.", "3 amb.", "4+ amb.")),
+    pm2_val = case_when(
+      im_es_venta & (is.na(moneda) | toupper(moneda) %in% c("USD", "U$S", "US$")) &
+        is.finite(precio_m2) & between(precio_m2, 300, 15000) ~ as.numeric(precio_m2),
+      !im_es_venta & (is.na(moneda) | toupper(moneda) %in% c("ARS", "$", "PESOS")) &
+        is.finite(precio_m2) & precio_m2 > 0 ~ as.numeric(precio_m2),
+      TRUE ~ NA_real_
+    )
+  ) |>
+  filter(!is.na(ambientes_grp))
+```
 
-# 3. Calcular Top 10 por volumen total y armar etiquetas
+```{r im-top10-composicion}
+#| message: false
+#| warning: false
+
 top10 <- base_inmob |>
-  count(inmobiliaria, name = "total") |>
-  slice_max(total, n = 10, with_ties = FALSE)
+  count(inmobiliaria, inmob_lbl, inmob_short, name = "total") |>
+  slice_max(total, n = 10, with_ties = FALSE) |>
+  distinct(inmob_lbl, .keep_all = TRUE) |>
+  mutate(pct_ident = 100 * total / nrow(base_inmob))
 
-levels_y <- top10 |>
-  arrange(total) |>
-  pull(inmobiliaria)
+inmob_n_ident_txt <- im_fmt_num(nrow(base_inmob), 0)
+inmob_n_top10_txt <- im_fmt_num(sum(top10$total), 0)
+inmob_pct_top10 <- im_fmt_num(100 * sum(top10$total) / nrow(base_inmob), 1)
+im_pct_top3_txt <- im_fmt_num(100 * sum(head(top10$total, 3)) / nrow(base_inmob), 1)
+im_lider <- top10 |> slice(1)
+im_decimo <- top10 |> slice(n())
+
+levels_y <- c("Promedio Top 10", rev(top10$inmob_lbl))
+niveles_amb <- levels(base_inmob$ambientes_grp)
 
 df_plot <- base_inmob |>
-  inner_join(top10, by = "inmobiliaria") |>
-  count(inmobiliaria, total, ambientes_grp, name = "n") |>
-  complete(
-    nesting(inmobiliaria, total),
-    ambientes_grp,
-    fill = list(n = 0L)
-  ) |>
+  inner_join(top10 |> select(inmobiliaria, inmob_lbl, total), by = "inmobiliaria") |>
+  count(inmobiliaria, inmob_lbl, total, ambientes_grp, name = "n") |>
+  complete(nesting(inmobiliaria, inmob_lbl, total), ambientes_grp, fill = list(n = 0L)) |>
+  group_by(inmob_lbl, ambientes_grp) |>
+  summarise(total = first(total), n = sum(n), .groups = "drop") |>
   mutate(
-    pct = round(100 * n / total, 1),
-    label_txt = if_else(pct >= 6, paste0(pct, "%"), ""),
-    etiqueta_y = factor(inmobiliaria, levels = levels_y),
+    pct = 100 * n / total,
+    label_txt = if_else(pct >= 6, im_fmt_pct(pct, 1), ""),
     hover_txt = paste0(
-      "<b>", inmobiliaria, "</b> ", n,
-      if_else(n == 1, " aviso (", " avisos ("),
-      pct, "%)"
+      "<b>", inmob_lbl, "</b> · ", ambientes_grp, "<br>",
+      im_fmt_pct(pct, 1), " (", im_fmt_num(n, 0), " de ", im_fmt_num(total, 0), " avisos)"
     )
   )
 
-# 4. Métricas y test de homogeneidad para el análisis inferior (sin colisión de nombres)
-inmob_label_op <- if (is.null(operacion_filtro)) "venta y alquiler" else tolower(operacion_filtro)
-
-inmob_sin_esp_pct <- datos_mes_op |>
-  summarise(pct = mean(is.na(inmobiliaria) | inmobiliaria == "Sin especificar") * 100) |>
-  pull(pct) |>
-  formatC(format = "f", digits = 1, decimal.mark = ",")
-
-inmob_n_ident_txt <- formatC(nrow(base_inmob), format = "d", big.mark = ".")
-inmob_n_top10_txt <- formatC(sum(top10$total), format = "d", big.mark = ".")
-inmob_pct_top10   <- formatC(100 * sum(top10$total) / nrow(base_inmob), format = "f", digits = 1, decimal.mark = ",")
-
 inmob_mix_top10 <- base_inmob |>
-  inner_join(top10, by = "inmobiliaria") |>
+  inner_join(top10 |> select(inmobiliaria), by = "inmobiliaria") |>
   count(ambientes_grp, name = "n") |>
-  mutate(pct = 100 * n / sum(n)) |>
-  arrange(desc(pct))
+  mutate(
+    inmob_lbl = "Promedio Top 10",
+    total = sum(n),
+    pct = 100 * n / total,
+    label_txt = if_else(pct >= 6, im_fmt_pct(pct, 1), ""),
+    hover_txt = paste0(
+      "<b>Promedio Top 10</b> · ", ambientes_grp, "<br>",
+      im_fmt_pct(pct, 1), " (", im_fmt_num(n, 0), " de ", im_fmt_num(total, 0), " avisos)"
+    )
+  ) |>
+  select(inmob_lbl, total, ambientes_grp, n, pct, label_txt, hover_txt)
 
-inmob_amb_dom_1 <- as.character(inmob_mix_top10$ambientes_grp[1])
-inmob_pct_dom_1 <- formatC(inmob_mix_top10$pct[1], format = "f", digits = 1, decimal.mark = ",")
-inmob_amb_dom_2 <- as.character(inmob_mix_top10$ambientes_grp[2])
-inmob_pct_dom_2 <- formatC(inmob_mix_top10$pct[2], format = "f", digits = 1, decimal.mark = ",")
+inmob_mix_ord <- inmob_mix_top10 |> arrange(desc(pct))
+inmob_amb_dom_1 <- as.character(inmob_mix_ord$ambientes_grp[1])
+inmob_pct_dom_1 <- im_fmt_num(inmob_mix_ord$pct[1], 1)
+inmob_amb_dom_2 <- as.character(inmob_mix_ord$ambientes_grp[2])
+inmob_pct_dom_2 <- im_fmt_num(inmob_mix_ord$pct[2], 1)
+
+colores_amb <- c("1 amb." = "#CBD5E1", "2 amb." = "#60A5FA", "3 amb." = "#2563EB", "4+ amb." = "#0F2942")
+colores_prom <- c("1 amb." = "#E2E8F0", "2 amb." = "#CBD5E1", "3 amb." = "#94A3B8", "4+ amb." = "#64748B")
+colores_txt <- c("1 amb." = "#0F2942", "2 amb." = "#0F2942", "3 amb." = "#FFFFFF", "4+ amb." = "#FFFFFF")
+```
+
+```{r im-test-homogeneidad}
+#| message: false
+#| warning: false
 
 inmob_df_test <- base_inmob |>
-  inner_join(top10, by = "inmobiliaria") |>
-  mutate(inmobiliaria = factor(inmobiliaria, levels = top10 |> arrange(desc(total)) |> pull(inmobiliaria)))
+  inner_join(top10 |> select(inmobiliaria, inmob_lbl), by = "inmobiliaria") |>
+  mutate(inmob_lbl = factor(inmob_lbl, levels = top10$inmob_lbl))
 
-inmob_tabla <- table(inmob_df_test$inmobiliaria, inmob_df_test$ambientes_grp)
+inmob_tabla <- table(inmob_df_test$inmob_lbl, inmob_df_test$ambientes_grp)
 inmob_tabla <- inmob_tabla[rowSums(inmob_tabla) > 0, colSums(inmob_tabla) > 0, drop = FALSE]
 
 set.seed(123)
 inmob_chi_base <- suppressWarnings(chisq.test(inmob_tabla))
-inmob_usar_mc  <- min(inmob_chi_base$expected) < 1 || mean(inmob_chi_base$expected < 5) > 0.2
-inmob_chi_res  <- if (inmob_usar_mc) {
-  chisq.test(inmob_tabla, simulate.p.value = TRUE, B = 10000)
-} else {
-  inmob_chi_base
-}
+inmob_usar_mc <- min(inmob_chi_base$expected) < 1 || mean(inmob_chi_base$expected < 5) > 0.2
+inmob_chi_res <- if (inmob_usar_mc) chisq.test(inmob_tabla, simulate.p.value = TRUE, B = 10000) else inmob_chi_base
 
-inmob_chi2_txt   <- formatC(unname(inmob_chi_base$statistic), format = "f", digits = 2, decimal.mark = ",", big.mark = ".")
-inmob_gl         <- unname(inmob_chi_base$parameter)
+inmob_chi2_txt <- im_fmt_num(unname(inmob_chi_base$statistic), 2)
+inmob_gl <- unname(inmob_chi_base$parameter)
 inmob_metodo_txt <- if (inmob_usar_mc) "simulación de Monte Carlo" else "aproximación asintótica"
-inmob_p_txt      <- if (inmob_chi_res$p.value < 0.0001) {
-  "< 0,0001"
-} else {
-  paste0("= ", formatC(inmob_chi_res$p.value, format = "f", digits = 4, decimal.mark = ","))
-}
+inmob_p_txt <- if (inmob_chi_res$p.value < 0.0001) "< 0,0001" else paste0("= ", im_fmt_num(inmob_chi_res$p.value, 4))
 
 inmob_gl_min <- min(nrow(inmob_tabla) - 1, ncol(inmob_tabla) - 1)
-inmob_v_num  <- sqrt(unname(inmob_chi_base$statistic) / (sum(inmob_tabla) * inmob_gl_min))
-inmob_v_txt  <- formatC(inmob_v_num, format = "f", digits = 3, decimal.mark = ",")
+inmob_v_num <- sqrt(unname(inmob_chi_base$statistic) / (sum(inmob_tabla) * inmob_gl_min))
+inmob_v_txt <- im_fmt_num(inmob_v_num, 3)
 inmob_v_escala <- case_when(
   inmob_v_num >= 0.50 / sqrt(inmob_gl_min) ~ "grande",
   inmob_v_num >= 0.30 / sqrt(inmob_gl_min) ~ "moderado",
@@ -933,28 +951,27 @@ inmob_v_escala <- case_when(
   TRUE ~ "muy pequeño"
 )
 
-inmob_n_celdas   <- length(inmob_tabla)
-inmob_umbral_z   <- qnorm(1 - 0.05 / (2 * inmob_n_celdas))
-inmob_umbral_txt <- formatC(inmob_umbral_z, format = "f", digits = 2, decimal.mark = ",")
+inmob_n_celdas <- length(inmob_tabla)
+inmob_umbral_z <- qnorm(1 - 0.05 / (2 * inmob_n_celdas))
+inmob_umbral_txt <- im_fmt_num(inmob_umbral_z, 2)
 
-# Usa inmob_chi_base$stdres (simulate.p.value = TRUE no devuelve stdres)
-inmob_residuos_sig <- as_tibble(as.data.frame(as.table(inmob_tabla))) |>
-  rename(inmobiliaria = Var1, ambientes_grp = Var2, obs = Freq) |>
+inmob_hm_df <- df_plot |>
+  left_join(inmob_mix_top10 |> select(ambientes_grp, pct_prom = pct), by = "ambientes_grp") |>
   mutate(
-    pct_fila = 100 * as.vector(prop.table(inmob_tabla, margin = 1)),
-    z_ajust  = as.vector(inmob_chi_base$stdres)
-  ) |>
-  filter(abs(z_ajust) > inmob_umbral_z) |>
-  arrange(desc(abs(z_ajust)))
+    desvio_pp = pct - pct_prom,
+    z_ajust = purrr::map2_dbl(inmob_lbl, as.character(ambientes_grp), ~ inmob_chi_base$stdres[.x, .y]),
+    sig = abs(z_ajust) > inmob_umbral_z
+  )
 
+inmob_residuos_sig <- inmob_hm_df |> filter(sig) |> arrange(desc(abs(z_ajust)))
 inmob_n_sig <- nrow(inmob_residuos_sig)
 
 inmob_txt_global <- if (inmob_chi_res$p.value < 0.05) {
   paste0(
     "La prueba global de homogeneidad χ² (", inmob_metodo_txt,
     ") detecta diferencias estadísticamente significativas en la distribución de ambientes entre las diez firmas ",
-    "(χ² = ", inmob_chi2_txt, ", *gl* = ", inmob_gl, ", *p* ", inmob_p_txt, "), ",
-    "con un tamaño de efecto **", inmob_v_escala, "** (**V de Cramér = ", inmob_v_txt, "**)."
+    "(χ² = ", inmob_chi2_txt, ", *gl* = ", inmob_gl, ", *p* ", inmob_p_txt,
+    "), con un tamaño de efecto **", inmob_v_escala, "** (**V de Cramér = ", inmob_v_txt, "**)."
   )
 } else {
   paste0(
@@ -970,142 +987,254 @@ inmob_txt_celdas <- if (inmob_n_sig > 0) {
     slice_head(n = min(3, inmob_n_sig)) |>
     mutate(
       sentido = if_else(z_ajust > 0, "por encima de lo esperado", "por debajo de lo esperado"),
-      pct_txt = formatC(pct_fila, format = "f", digits = 1, decimal.mark = ","),
-      z_txt   = paste0(if_else(z_ajust > 0, "+", ""), formatC(z_ajust, format = "f", digits = 2, decimal.mark = ",")),
-      item    = paste0("**", inmobiliaria, "** en ", ambientes_grp, " (", pct_txt, "%, ", sentido, ", *z* = ", z_txt, ")")
-    ) |>
-    pull(item)
-
-  lista_txt <- if (length(top_celdas) == 1) {
-    top_celdas
-  } else {
-    paste0(paste(top_celdas[-length(top_celdas)], collapse = ", "), " y ", top_celdas[length(top_celdas)])
-  }
-
+      pct_txt = im_fmt_num(pct, 1),
+      z_txt = paste0(if_else(z_ajust > 0, "+", ""), im_fmt_num(z_ajust, 2)),
+      item = paste0("**", inmob_lbl, "** en ", ambientes_grp, " (", pct_txt, "%, ", sentido, ", *z* = ", z_txt, ")")
+    ) |> pull(item)
+  lista_txt <- if (length(top_celdas) == 1) top_celdas else paste0(paste(top_celdas[-length(top_celdas)], collapse = ", "), " y ", top_celdas[length(top_celdas)])
   paste0(
     " Al desagregar mediante residuos estandarizados ajustados de Haberman con corrección de Bonferroni ",
     "(|*z*| > ", inmob_umbral_txt, " sobre ", inmob_n_celdas, " celdas), **", inmob_n_sig, " ",
     if_else(inmob_n_sig == 1, "celda se aparta", "celdas se apartan"),
     "** del perfil promedio del grupo; las desviaciones más marcadas corresponden a ", lista_txt, "."
   )
-} else if (inmob_chi_res$p.value < 0.05) {
-  paste0(
-    " Sin embargo, ninguna celda individual supera el umbral estricto de Bonferroni ",
-    "(|*z*| > ", inmob_umbral_txt, " sobre ", inmob_n_celdas, " celdas)."
-  )
 } else {
   ""
 }
 
-# 5. Paleta adaptada al informe (escala ordinal + alto contraste)
-colores_amb <- c(
-  "1 amb."  = "#CBD5E1",  # Gris pizarra claro (intermedio sobre #F8FAFC)
-  "2 amb."  = "#60A5FA",  # Azul claro (intermedio)
-  "3 amb."  = "#2563EB",  # Azul del informe (styles.css)
-  "4+ amb." = "#0F2942"   # Azul marino principal (styles.css)
-)
-
-# Texto oscuro sobre tramos claros y blanco sobre oscuros (contraste legible)
-colores_txt <- c(
-  "1 amb."  = "#0F2942",
-  "2 amb."  = "#0F2942",
-  "3 amb."  = "#FFFFFF",
-  "4+ amb." = "#FFFFFF"
-)
-
-fig_top10_pct <- plot_ly()
-
-for (amb in levels(df_plot$ambientes_grp)) {
-  sub_df <- df_plot |> filter(ambientes_grp == amb)
-
-  fig_top10_pct <- fig_top10_pct |>
-    add_trace(
-      data = sub_df,
-      x = ~n,
-      y = ~etiqueta_y,
-      type = "bar",
-      orientation = "h",
-      name = amb,
-      marker = list(
-        color = unname(colores_amb[amb]),
-        line = list(color = "#F8FAFC", width = 1)
-      ),
-      text = ~label_txt,
-      texttemplate = "%{text}",
-      textposition = "inside",
-      insidetextanchor = "middle",
-      textfont = list(color = unname(colores_txt[amb]), size = 11),
-      hovertext = ~hover_txt,
-      hovertemplate = "%{hovertext}<extra></extra>"
-    )
+inmob_hm_resumen_txt <- if (inmob_n_sig > 0) {
+  top_dp <- inmob_residuos_sig |>
+    slice_head(n = min(3, inmob_n_sig)) |>
+    mutate(
+      signo = if_else(desvio_pp >= 0, "+", "−"),
+      item = paste0("**", inmob_lbl, "** en ", ambientes_grp, " (", signo, im_fmt_num(abs(desvio_pp), 1), " p.p.)")
+    ) |> pull(item)
+  paste0("Las diferencias más marcadas corresponden a ", if (length(top_dp) == 1) top_dp else paste0(paste(top_dp[-length(top_dp)], collapse = ", "), " y ", top_dp[length(top_dp)]), ".")
+} else {
+  "Ninguna celda supera el umbral de corrección por comparaciones múltiples."
 }
-
-fig_top10_pct <- fig_top10_pct |>
-  layout(
-    title = list(
-      text = paste0(
-        "Top 10 inmobiliarias: composición por ambientes (%) — ", mes_reciente,
-        if (!is.null(operacion_filtro)) paste0(" (", operacion_filtro, ")") else ""
-      ),
-      font = list(color = "#0F2942", size = 15),
-      xref = "container",
-      x = 0.01,
-      xanchor = "left",
-      yref = "container",
-      y = 0.96,
-      yanchor = "top"
-    ),
-    font = list(
-      family = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-      color = "#1E293B"
-    ),
-    paper_bgcolor = "#F8FAFC",
-    plot_bgcolor = "#F8FAFC",
-    barmode = "stack",
-    barnorm = "percent",
-    xaxis = list(
-      title = list(text = "Participación (%)", font = list(color = "#475569")),
-      ticksuffix = "%",
-      range = c(0, 100),
-      zeroline = FALSE,
-      gridcolor = "#E2E8F0",
-      fixedrange = TRUE,
-      tickfont = list(color = "#475569")
-    ),
-    yaxis = list(
-      title = "",
-      categoryorder = "array",
-      categoryarray = levels_y,
-      fixedrange = TRUE,
-      tickfont = list(color = "#0F2942", size = 11)
-    ),
-    dragmode = FALSE,
-    legend = list(
-      orientation = "h",
-      x = 0,
-      y = 1.02,
-      yanchor = "bottom",
-      traceorder = "normal",
-      font = list(color = "#0F2942"),
-      title = list(text = "")
-    ),
-    hoverlabel = list(
-      bgcolor = "#0F2942",
-      bordercolor = "#0F2942",
-      font = list(color = "#FFFFFF", size = 12)
-    ),
-    uniformtext = list(minsize = 9, mode = "hide"),
-    margin = list(l = 210, t = 85, r = 20, b = 50)
-  ) |>
-  config(displaylogo = FALSE, displayModeBar = FALSE)
-
-fig_top10_pct
 ```
 
-En el relevamiento de **`r mes_reciente`** (`r inmob_label_op`), las diez inmobiliarias con mayor volumen concentran **`r inmob_n_top10_txt`** de los **`r inmob_n_ident_txt`** avisos identificables con dato de ambientes (**`r inmob_pct_top10`%** del subconjunto). En forma agregada, la oferta de este grupo se apoya principalmente en **`r inmob_amb_dom_1`** (**`r inmob_pct_dom_1`%**) y **`r inmob_amb_dom_2`** (**`r inmob_pct_dom_2`%**), aunque la mezcla de tipologías no es uniforme entre firmas. `r inmob_txt_global``r inmob_txt_celdas`
+```{r grafico-top10-inmobiliarias}
+#| message: false
+#| warning: false
 
-::: {.callout-note appearance="minimal"}
-**Nota metodológica:** el análisis excluye los avisos catalogados como *Sin especificar* (**`r inmob_sin_esp_pct`%** de la oferta de `r inmob_label_op` en el período), por lo que refleja únicamente el subconjunto identificable en el relevamiento (dentro de redes franquiciadas, solo aquellas cuya denominación queda capturada por el scraper). Asimismo, eventuales republicaciones de una misma unidad pueden inflar levemente la significancia de la prueba χ², que asume observaciones independientes. `r if (nzchar(inmob_fuentes_barrio_txt)) paste0(" ", inmob_fuentes_barrio_txt) else ""`
+vol_plot <- top10 |>
+  select(inmob_lbl, total, pct_ident) |>
+  bind_rows(tibble(inmob_lbl = "Promedio Top 10", total = 0L, pct_ident = NA_real_)) |>
+  mutate(
+    es_ref = inmob_lbl == "Promedio Top 10",
+    etiq = if_else(es_ref, "", paste0(" ", im_fmt_num(total, 0), " · ", im_fmt_pct(pct_ident, 1))),
+    hover = if_else(
+      es_ref,
+      paste0("<b>Promedio Top 10</b><br>Base conjunta: ", inmob_n_top10_txt, " avisos"),
+      paste0("<b>", inmob_lbl, "</b><br>Avisos: ", im_fmt_num(total, 0), "<br>Sobre identificables: ", im_fmt_pct(pct_ident, 1))
+    )
+  )
+
+p_vol <- plot_ly(
+  vol_plot, x = ~total, y = ~inmob_lbl, type = "bar", orientation = "h",
+  marker = list(color = if_else(vol_plot$es_ref, "rgba(0,0,0,0)", "#334155"), line = list(width = 0)),
+  text = ~etiq, textposition = "outside", textfont = list(size = 10.5, color = "#334155"),
+  cliponaxis = FALSE, hovertext = ~hover, hovertemplate = "%{hovertext}<extra></extra>", showlegend = FALSE
+) |>
+  add_annotations(x = 0, y = "Promedio Top 10", text = paste0("Base: ", inmob_n_top10_txt, " avisos"), xanchor = "left", showarrow = FALSE, font = list(size = 10, color = "#64748B")) |>
+  layout(
+    xaxis = list(title = list(text = "Cantidad de avisos", font = list(color = "#475569", size = 11)), range = c(0, max(top10$total) * 1.52), zeroline = TRUE, zerolinecolor = "#CBD5E1", gridcolor = "#E2E8F0", fixedrange = TRUE, tickfont = list(color = "#475569", size = 10)),
+    yaxis = list(title = "", categoryorder = "array", categoryarray = levels_y, fixedrange = TRUE, tickfont = list(color = "#0F2942", size = 11))
+  )
+
+p_comp <- plot_ly()
+for (amb in niveles_amb) {
+  sub_df <- df_plot |> filter(ambientes_grp == amb)
+  ref_df <- inmob_mix_top10 |> filter(ambientes_grp == amb)
+  p_comp <- p_comp |>
+    add_trace(data = sub_df, x = ~pct, y = ~inmob_lbl, type = "bar", orientation = "h", name = amb, legendgroup = amb,
+      marker = list(color = unname(colores_amb[amb]), line = list(color = "#F8FAFC", width = 1)), text = ~label_txt,
+      texttemplate = "%{text}", textposition = "inside", insidetextanchor = "middle",
+      textfont = list(color = unname(colores_txt[amb]), size = 10.5), hovertext = ~hover_txt, hovertemplate = "%{hovertext}<extra></extra>") |>
+    add_trace(data = ref_df, x = ~pct, y = ~inmob_lbl, type = "bar", orientation = "h", name = amb, legendgroup = amb,
+      showlegend = FALSE, marker = list(color = unname(colores_prom[amb]), line = list(color = "#F8FAFC", width = 1)),
+      text = ~label_txt, texttemplate = "%{text}", textposition = "inside", insidetextanchor = "middle",
+      textfont = list(color = if_else(amb == "4+ amb.", "#FFFFFF", "#0F2942"), size = 10.5),
+      hovertext = ~hover_txt, hovertemplate = "%{hovertext}<extra></extra>")
+}
+p_comp <- p_comp |> layout(
+  barmode = "stack", xaxis = list(title = list(text = "Participación (%)", font = list(color = "#475569", size = 11)), ticksuffix = "%", range = c(0, 100), dtick = 20, zeroline = FALSE, gridcolor = "#E2E8F0", fixedrange = TRUE),
+  yaxis = list(title = "", categoryorder = "array", categoryarray = levels_y, fixedrange = TRUE)
+)
+
+subplot(p_vol, p_comp, nrows = 1, widths = c(0.35, 0.65), shareY = TRUE, titleX = TRUE, margin = 0.025) |>
+  layout(
+    height = 500, font = list(family = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color = "#1E293B"),
+    paper_bgcolor = "#F8FAFC", plot_bgcolor = "#F8FAFC", dragmode = FALSE,
+    legend = list(orientation = "h", x = 0.675, xanchor = "center", y = 1.09, yanchor = "bottom", traceorder = "normal", font = list(color = "#0F2942", size = 11), title = list(text = "")),
+    hoverlabel = list(bgcolor = "#0F2942", bordercolor = "#0F2942", font = list(color = "#FFFFFF", size = 12)),
+    uniformtext = list(minsize = 9, mode = "hide"),
+    shapes = list(list(type = "line", xref = "paper", x0 = 0, x1 = 1, yref = "y", y0 = 0.5, y1 = 0.5, line = list(color = "#CBD5E1", width = 1.2, dash = "dot"))),
+    annotations = list(
+      list(text = "<b>Volumen de avisos</b>", xref = "paper", yref = "paper", x = 0.16, y = 1.02, xanchor = "center", yanchor = "bottom", showarrow = FALSE, font = list(size = 12, color = "#0F2942")),
+      list(text = paste0("<b>Composición por ambientes (%)</b> — ", mes_reciente, " (", inmob_label_op, ")"), xref = "paper", yref = "paper", x = 0.675, y = 1.02, xanchor = "center", yanchor = "bottom", showarrow = FALSE, font = list(size = 12, color = "#0F2942"))
+    ),
+    margin = list(l = 160, t = 88, r = 20, b = 55)
+  ) |>
+  config(displaylogo = FALSE, displayModeBar = FALSE)
+```
+
+En **`r mes_reciente`** (`r inmob_label_op`), las diez inmobiliarias líderes reúnen **`r inmob_n_top10_txt`** de los **`r inmob_n_ident_txt`** avisos identificables con dato de ambientes (**`r inmob_pct_top10`%** del subconjunto). En el panel izquierdo, cada barra muestra el volumen de una firma: **`r im_lider$inmob_lbl`** lidera con **`r im_fmt_num(im_lider$total, 0)`** avisos (**`r im_fmt_pct(im_lider$pct_ident, 1)`%** del total identificable), mientras que el décimo puesto registra **`r im_fmt_num(im_decimo$total, 0)`**; es decir, el líder reúne **`r im_fmt_num(im_lider$total / im_decimo$total, 1)`** veces ese volumen. En el panel derecho, cada barra muestra cómo se distribuyen sus avisos por cantidad de ambientes; la fila gris es la referencia conjunta de las diez firmas. En ese promedio predominan **`r inmob_amb_dom_1`** (**`r inmob_pct_dom_1`%**) y **`r inmob_amb_dom_2`** (**`r inmob_pct_dom_2`%**). Las tres primeras inmobiliarias concentran **`r im_pct_top3_txt`%** de los avisos identificables.
+
+### Posicionamiento comercial de las principales firmas
+
+```{r im-prep-burbujas}
+#| message: false
+#| warning: false
+
+im_burbujas <- inmob_df_test |>
+  group_by(inmob_lbl, inmob_short) |>
+  summarise(
+    n_avisos = n(),
+    pct_3mas = 100 * mean(ambientes_grp %in% c("3 amb.", "4+ amb.")),
+    n_precio = sum(!is.na(pm2_val)),
+    med_pm2 = if (sum(!is.na(pm2_val)) > 0) median(pm2_val, na.rm = TRUE) else NA_real_,
+    .groups = "drop"
+  ) |>
+  filter(!is.na(med_pm2), n_precio >= 5)
+
+im_ref_3mas <- 100 * mean(inmob_df_test$ambientes_grp %in% c("3 amb.", "4+ amb."))
+im_ref_pm2 <- median(inmob_df_test$pm2_val, na.rm = TRUE)
+im_n_baja_cob <- sum(im_burbujas$n_precio < 15)
+im_n_burbujas <- nrow(im_burbujas)
+im_txt_posicionamiento <- if (im_n_burbujas > 0) {
+  im_n_mayor_3mas <- sum(im_burbujas$pct_3mas > im_ref_3mas)
+  im_n_mayor_pm2 <- sum(im_burbujas$med_pm2 > im_ref_pm2)
+  im_n_mayor_ambos <- sum(im_burbujas$pct_3mas > im_ref_3mas & im_burbujas$med_pm2 > im_ref_pm2)
+  paste0(
+    "Cada burbuja representa una inmobiliaria: cuanto más a la derecha, mayor es su proporción de unidades de 3 o más ambientes; ",
+    "cuanto más arriba, mayor es la mediana publicada por m²; y el tamaño indica el volumen de avisos. ",
+    "Las líneas punteadas son las referencias del Top 10 (", im_fmt_pct(im_ref_3mas, 1), " de unidades de 3 o más ambientes y ",
+    im_fmt_num(im_ref_pm2, 0), " ", im_unidad_m2, "). Así, los puntos por encima de ambas líneas combinan una mayor presencia ",
+    "de unidades amplias con una mediana publicada más alta que la referencia. En este corte, ",
+    im_n_mayor_3mas, " de ", im_n_burbujas, " firmas superan la referencia en unidades amplias y ",
+    im_n_mayor_pm2, " registran una mediana publicada superior; ", im_n_mayor_ambos,
+    " quedan por encima de ambas referencias."
+  )
+} else {
+  "No se presenta el gráfico porque en este corte no hay firmas con al menos cinco avisos con precio/m² válido para comparar su posicionamiento."
+}
+```
+
+```{r posicionamiento}
+#| message: false
+#| warning: false
+
+if (nrow(im_burbujas) > 0) {
+  im_sizeref <- 2 * max(im_burbujas$n_avisos) / (46^2)
+  im_x_min <- max(0, min(c(im_burbujas$pct_3mas, im_ref_3mas)) - 6)
+  im_x_max <- min(100, max(c(im_burbujas$pct_3mas, im_ref_3mas)) + 6)
+  im_y_pad <- max(diff(range(c(im_burbujas$med_pm2, im_ref_pm2))) * 0.20, 50)
+  im_y_min <- min(c(im_burbujas$med_pm2, im_ref_pm2)) - im_y_pad
+  im_y_max <- max(c(im_burbujas$med_pm2, im_ref_pm2)) + im_y_pad
+
+  plot_ly(
+    im_burbujas, x = ~pct_3mas, y = ~med_pm2, type = "scatter", mode = "markers+text",
+    text = ~inmob_short, textposition = "top center", textfont = list(size = 10.5, color = "#0F2942"), cliponaxis = FALSE,
+    marker = list(size = ~n_avisos, sizemode = "area", sizeref = im_sizeref, sizemin = 10, color = "#2563EB", opacity = 0.72, line = list(color = "#0F2942", width = 1.4)),
+    hovertext = ~paste0("<b>", inmob_lbl, "</b><br>Mediana ", im_unidad_m2, ": <b>", im_fmt_num(med_pm2, 0), "</b> (n = ", im_fmt_num(n_precio, 0), ")<br>3 y 4+ amb.: <b>", im_fmt_pct(pct_3mas, 1), "</b><br>Volumen: ", im_fmt_num(n_avisos, 0)),
+    hovertemplate = "%{hovertext}<extra></extra>"
+  ) |>
+    layout(
+      height = 460, font = list(family = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color = "#1E293B"),
+      paper_bgcolor = "#F8FAFC", plot_bgcolor = "#F8FAFC", dragmode = FALSE,
+      hoverlabel = list(bgcolor = "#0F2942", bordercolor = "#0F2942", font = list(color = "#FFFFFF", size = 12)),
+      title = list(text = paste0("<b>", im_unidad_m2, " mediano vs. peso de unidades grandes (3+ amb.)</b><br><sup>Tamaño proporcional al volumen — ", mes_reciente, " (", inmob_label_op, ")</sup>"), x = 0.01, xanchor = "left", font = list(color = "#0F2942", size = 14)),
+      xaxis = list(title = list(text = "Participación de unidades de 3 y 4+ amb. (%)", font = list(color = "#475569")), range = c(im_x_min, im_x_max), ticksuffix = "%", gridcolor = "#E2E8F0", fixedrange = TRUE),
+      yaxis = list(title = list(text = paste0("Mediana publicada (", im_unidad_m2, ")"), font = list(color = "#475569")), range = c(im_y_min, im_y_max), gridcolor = "#E2E8F0", fixedrange = TRUE),
+      shapes = list(
+        list(type = "line", x0 = im_ref_3mas, x1 = im_ref_3mas, yref = "paper", y0 = 0, y1 = 1, line = list(color = "#94A3B8", width = 1.2, dash = "dash")),
+        list(type = "line", xref = "paper", x0 = 0, x1 = 1, y0 = im_ref_pm2, y1 = im_ref_pm2, line = list(color = "#94A3B8", width = 1.2, dash = "dash"))
+      ),
+      annotations = list(
+        list(text = "Mayor valor/m² · Unid. chicas", xref = "paper", yref = "paper", x = 0.02, y = 0.98, xanchor = "left", yanchor = "top", showarrow = FALSE, font = list(size = 10, color = "#64748B")),
+        list(text = "Mayor valor/m² · Unid. grandes", xref = "paper", yref = "paper", x = 0.98, y = 0.98, xanchor = "right", yanchor = "top", showarrow = FALSE, font = list(size = 10, color = "#64748B")),
+        list(text = "Menor valor/m² · Unid. chicas", xref = "paper", yref = "paper", x = 0.02, y = 0.02, xanchor = "left", yanchor = "bottom", showarrow = FALSE, font = list(size = 10, color = "#64748B")),
+        list(text = "Menor valor/m² · Unid. grandes", xref = "paper", yref = "paper", x = 0.98, y = 0.02, xanchor = "right", yanchor = "bottom", showarrow = FALSE, font = list(size = 10, color = "#64748B"))
+      ),
+      margin = list(l = 70, t = 68, r = 24, b = 55)
+    ) |>
+    config(displaylogo = FALSE, displayModeBar = FALSE)
+}
+```
+
+`r im_txt_posicionamiento` `r if (im_n_burbujas > 0 && im_n_baja_cob > 0) "Las medianas de firmas con menos de 15 avisos con precio/m² válido son menos estables y conviene leerlas con cautela." else ""` La comparación describe carteras publicadas; no ajusta por barrio, estado ni otras características de las propiedades.
+
+### Dónde se diferencia cada cartera (desvíos frente al promedio)
+
+```{r carteras_desvios}
+#| message: false
+#| warning: false
+
+hm_y_levels <- rev(top10$inmob_lbl)
+hm_max_abs <- ceiling(max(abs(inmob_hm_df$desvio_pp), na.rm = TRUE) * 10) / 10
+
+hm_mat <- inmob_hm_df |>
+  select(inmob_lbl, ambientes_grp, desvio_pp) |>
+  pivot_wider(names_from = ambientes_grp, values_from = desvio_pp) |>
+  arrange(match(inmob_lbl, hm_y_levels)) |>
+  select(all_of(niveles_amb)) |>
+  as.matrix()
+
+hm_hover_mat <- inmob_hm_df |>
+  mutate(
+    signo = if_else(desvio_pp >= 0, "+", "−"),
+    etiq_sig = if_else(sig, "Sí (|z| > umbral Bonferroni)", "No significativo"),
+    h = paste0("<b>", inmob_lbl, "</b> · ", ambientes_grp, "<br>Firma: ", im_fmt_pct(pct, 1), " | Prom.: ", im_fmt_pct(pct_prom, 1), "<br>Desvío: <b>", signo, im_fmt_num(abs(desvio_pp), 1), " p.p.</b><br>z: ", im_fmt_num(z_ajust, 2), "<br>", etiq_sig)
+  ) |>
+  select(inmob_lbl, ambientes_grp, h) |>
+  pivot_wider(names_from = ambientes_grp, values_from = h) |>
+  arrange(match(inmob_lbl, hm_y_levels)) |>
+  select(all_of(niveles_amb)) |>
+  as.matrix()
+
+shapes_sig <- purrr::pmap(list(inmob_residuos_sig$inmob_lbl, as.character(inmob_residuos_sig$ambientes_grp)), function(nom, amb) {
+  xi <- match(amb, niveles_amb) - 1
+  yi <- match(nom, hm_y_levels) - 1
+  list(type = "rect", xref = "x", yref = "y", x0 = xi - 0.48, x1 = xi + 0.48, y0 = yi - 0.46, y1 = yi + 0.46,
+       line = list(color = "#0F172A", width = 2), fillcolor = "rgba(0,0,0,0)")
+})
+
+anot_hm <- purrr::pmap(list(inmob_hm_df$inmob_lbl, as.character(inmob_hm_df$ambientes_grp), inmob_hm_df$desvio_pp, inmob_hm_df$sig), function(nom, amb, dp, is_sig) {
+  signo <- if (dp >= 0) "+" else "−"
+  txt <- paste0(signo, im_fmt_num(abs(dp), 1), " p.p.", if (is_sig) "*" else "")
+  if (is_sig) txt <- paste0("<b>", txt, "</b>")
+  list(x = amb, y = nom, text = txt, showarrow = FALSE,
+       font = list(size = 10.5, color = if (abs(dp) > hm_max_abs * 0.62) "#FFFFFF" else "#0F2942"))
+})
+
+plot_ly(
+  x = niveles_amb, y = hm_y_levels, z = hm_mat, type = "heatmap",
+  colorscale = list(c(0.00, "#B91C1C"), c(0.28, "#FCA5A5"), c(0.50, "#F8FAFC"), c(0.72, "#93C5FD"), c(1.00, "#1D4ED8")),
+  zmin = -hm_max_abs, zmax = hm_max_abs, xgap = 3, ygap = 3, text = hm_hover_mat,
+  hovertemplate = "%{text}<extra></extra>",
+  colorbar = list(title = list(text = "Desvío (p.p.)", font = list(color = "#475569", size = 10.5)), thickness = 14, len = 0.80)
+) |>
+  layout(
+    height = 460, font = list(family = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color = "#1E293B"),
+    paper_bgcolor = "#F8FAFC", plot_bgcolor = "#F8FAFC", dragmode = FALSE,
+    hoverlabel = list(bgcolor = "#0F2942", bordercolor = "#0F2942", font = list(color = "#FFFFFF", size = 12)),
+    title = list(text = "<b>Desvíos en puntos porcentuales respecto al Promedio Top 10</b><br><sup>Azul = mayor peso · Rojo = menor peso · Borde oscuro y * = significativo</sup>", x = 0.01, xanchor = "left", font = list(color = "#0F2942", size = 13.5)),
+    xaxis = list(title = "", categoryorder = "array", categoryarray = niveles_amb, fixedrange = TRUE, tickfont = list(color = "#0F2942", size = 11)),
+    yaxis = list(title = "", categoryorder = "array", categoryarray = hm_y_levels, fixedrange = TRUE, tickfont = list(color = "#0F2942", size = 11)),
+    shapes = shapes_sig, annotations = anot_hm, margin = list(l = 160, t = 68, r = 20, b = 45)
+  ) |>
+  config(displaylogo = FALSE, displayModeBar = FALSE)
+```
+
+Cada celda compara la participación de un tipo de ambiente en una inmobiliaria con la del promedio Top 10: azul indica más peso relativo y rojo, menos; el valor expresa la diferencia en puntos porcentuales. El recuadro oscuro y `*` señalan diferencias que superan el umbral estadístico, no necesariamente una mayor o menor cantidad absoluta de avisos. Sobre **`r inmob_n_celdas`** cruces, **`r inmob_n_sig`** presentan una diferencia significativa. `r inmob_hm_resumen_txt` En conjunto, la diferencia entre carteras tiene un efecto **`r inmob_v_escala`** (V de Cramér = **`r inmob_v_txt`**).
+
+::: {.callout-note collapse="true" title="Detalle estadístico y nota metodológica"}
+**Análisis de homogeneidad:** `r inmob_txt_global``r inmob_txt_celdas`
+
+**Alcance:** excluye *Sin especificar* (**`r inmob_sin_esp_pct`%** de `r inmob_label_op`). Eventuales republicaciones pueden inflar levemente χ².`r if (nzchar(inmob_fuentes_barrio_txt)) paste0(" ", inmob_fuentes_barrio_txt) else ""`
 :::
 
 ```{r seccion-historica-titulo, eval=hay_historico, results='asis'}
