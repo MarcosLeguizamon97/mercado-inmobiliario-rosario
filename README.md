@@ -43,14 +43,19 @@ Relevar mensualmente de forma reproducible y transparente los precios publicados
 ```text
 mercado-inmobiliario-rosario/
 ├── R/
-│   ├── 00_capa_geografica.R           # Descarga, normalización y caché de polígonos oficiales (OSM)
+│   ├── 00_capa_geografica.R           # Construye y conserva la capa geográfica de barrios
 │   ├── 01_scraping.R                  # Extracción mensual por barrio con bisección por precio
-│   └── 02_limpieza.R                  # Depuración, homologación barrial y consolidación histórica
+│   ├── 02_limpieza.R                  # Depuración, homologación barrial y consolidación histórica
+│   ├── 02b_geocodificacion.R          # Geocodifica direcciones dudosas y asigna barrios espacialmente
+│   └── utils_barrios.R                # Helpers compartidos de normalización y correspondencias barriales
 ├── data/
 │   ├── geo/
-│   │   ├── barrios_rosario.rds        # Capa espacial sf con polígonos y centroides interiores
-│   │   ├── barrios_rosario.geojson    # Exportación geográfica interoperable GeoJSON
-│   │   └── homologacion_poligonos_ml.rds # Equivalencia entre sub-barrios de ML y polígonos OSM
+│   │   ├── barrios_rosario.rds        # Capa espacial comercial usada por el informe
+│   │   ├── barrios_rosario.geojson    # Misma capa comercial en formato GeoJSON
+│   │   ├── barrios_rosario_oficiales.rds # Capa de polígonos oficiales antes de adaptar nombres comerciales
+│   │   ├── subbarrios_centro.geojson  # Recortes manuales preservados para el área central
+│   │   ├── homologacion_poligonos_ml.rds # Equivalencia entre barrios de ML y polígonos
+│   │   └── cache_geocodificacion.rds  # Caché de consultas y puntos geocodificados
 │   ├── raw/
 │   │   ├── AAAA-MM_mercadolibre_rosario.csv # Base cruda mensual relevada
 │   │   └── AAAA-MM_auditoria_scraping.csv   # Control interno de cobertura por barrio
@@ -58,18 +63,22 @@ mercado-inmobiliario-rosario/
 ├── docs/                              # Sitio web compilado por Quarto para GitHub Pages
 ├── index.qmd                          # Código fuente del informe interactivo (mapas, gráficos y tablas)
 ├── _quarto.yml                        # Configuración visual y de salida del proyecto Quarto
+├── mercado-inmobiliario-rosario.Rproj # Proyecto de RStudio
 └── README.md                          # Documentación general del proyecto
 ```
+
+Los scripts viven en `R/` y asumen la raíz del proyecto como directorio de trabajo. La capa geográfica de trabajo usa **EPSG:5347 (POSGAR 2007 / Argentina 5)** y las exportaciones que consume el informe se presentan en **EPSG:4326**. Las fuentes con geometría y los archivos publicados bajo `docs/` no deben modificarse manualmente ni regenerarse salvo que el cambio sea parte explícita de la tarea.
 
 ---
 
 ## 🔄 Flujo de actualización mensual
 
-0. **Capa geográfica (solo la primera vez o ante cambios de límites):** Ejecutar `R/00_capa_geografica.R` para generar los polígonos en `data/geo/` (en corridas posteriores se reutiliza la caché local).
+0. **Capa geográfica (solo ante cambios de límites):** Abrir el proyecto en RStudio y ejecutar `R/00_capa_geografica.R`. El script reutiliza `data/geo/barrios_rosario.rds` por defecto y no descarga ni modifica polígonos manualmente.
 1. **Extracción:** Ejecutar `R/01_scraping.R` para relevar la oferta vigente del mes y guardar los archivos crudos en `data/raw/`.
 2. **Limpieza:** Ejecutar `R/02_limpieza.R` para depurar registros, homologar barrios y actualizar `data/historico_rosario.rds`.
-3. **Compilación:** Abrir `index.qmd` en RStudio y presionar **Render** (`Ctrl + Shift + K`) para regenerar `docs/index.html` con el mapa de polígonos, gráficos interactivos, tablas y resumen ejecutivo.
-4. **Publicación:** Realizar **Commit** y **Push** a la rama `main` para actualizar el sitio en GitHub Pages.
+3. **Geocodificación opcional:** Ejecutar `R/02b_geocodificacion.R` cuando existan direcciones dudosas. Usa la API Georef de datos.gob.ar y una caché local para completar o corregir barrios antes de actualizar el histórico.
+4. **Compilación:** Abrir `index.qmd` en RStudio y presionar **Render** (`Ctrl + Shift + K`) para regenerar el sitio en `docs/`.
+5. **Publicación:** Realizar **Commit** y **Push** a la rama `main` para actualizar el sitio en GitHub Pages.
 
 ---
 
