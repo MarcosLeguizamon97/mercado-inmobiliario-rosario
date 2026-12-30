@@ -6,9 +6,7 @@ library(sf)
 library(tidyverse)
 library(stringi)
 
-if (!requireNamespace("osmdata", quietly = TRUE)) install.packages("osmdata")
-
-dir.create("data/geo", recursive = TRUE, showWarnings = FALSE)
+source("R/utils_barrios.R")
 
 ruta_rds          <- "data/geo/barrios_rosario.rds"
 ruta_oficiales    <- "data/geo/barrios_rosario_oficiales.rds"
@@ -19,17 +17,22 @@ forzar <- isTRUE(get0("forzar_descarga", ifnotfound = FALSE))
 
 if (
   !forzar &&
-  file.exists(ruta_rds) &&
-  file.exists(ruta_oficiales) &&
-  file.exists(ruta_geojson) &&
-  file.exists(ruta_homologacion)
+  file.exists(ruta_rds)
 ) {
   barrios_rosario <- read_rds(ruta_rds)
   message(
     "Capa geográfica cargada desde caché local (", nrow(barrios_rosario),
     " polígonos comerciales). Usa `forzar_descarga <- TRUE` para regenerarla."
   )
+} else if (!forzar) {
+  stop(
+    "No se encontró la capa geográfica local. No se regenerará automáticamente; ",
+    "revisa el archivo de caché o activa explícitamente `forzar_descarga <- TRUE`."
+  )
 } else {
+  dir.create("data/geo", recursive = TRUE, showWarnings = FALSE)
+  if (!requireNamespace("osmdata", quietly = TRUE)) install.packages("osmdata")
+
   # ----------------------------------------------------------------------------
   # 1. Descarga desde Overpass con reintentos (bbox ampliado para no cortar bordes)
   # ----------------------------------------------------------------------------
@@ -66,54 +69,8 @@ if (
   }
   
   # ----------------------------------------------------------------------------
-  # 2. Funciones auxiliares (texto y topología en EPSG:5347, metros)
+  # 2. Funciones auxiliares de topología en EPSG:5347, metros
   # ----------------------------------------------------------------------------
-  norm_key <- function(x) {
-    x |>
-      str_squish() |>
-      str_to_lower() |>
-      stri_trans_general("Latin-ASCII")
-  }
-  
-  corregir_ortografia_barrio <- function(x) {
-    limpio <- str_squish(x)
-    key <- norm_key(limpio)
-    
-    # Buscar por clave ASCII evita descalces por tildes faltantes o mal ubicadas
-    correcciones_por_key <- c(
-      "republica de la sexta"              = "República de la Sexta",
-      "republica del saladillo"            = "República del Saladillo",
-      "refineria"                          = "Refinería",
-      "martin"                             = "Martin",
-      "general jose de san martin"         = "General José de San Martín",
-      "remedios de escalada de san martin" = "Remedios de Escalada de San Martín",
-      "nuestra senora de lourdes"          = "Nuestra Señora de Lourdes",
-      "nuestra senora de la guardia"       = "Nuestra Señora de la Guardia",
-      "luduena sur y norte"                = "Ludueña Sur y Norte",
-      "la ceramica y cuyo"                 = "La Cerámica y Cuyo",
-      "antartida argentina"                = "Antártida Argentina",
-      "triangulo y moderno"                = "Triángulo y Moderno",
-      "azcuenaga"                          = "Azcuénaga",
-      "espana y hospitales"                = "España y Hospitales",
-      "jose ignacio rucci"                 = "José Ignacio Rucci",
-      "roque saenz pena"                   = "Roque Sáenz Peña",
-      "presidente roque saenz pena"        = "Presidente Roque Sáenz Peña",
-      "latinoamerica"                      = "Latinoamérica",
-      "jose ingenieros"                    = "José Ingenieros",
-      "nicolas avellaneda"                 = "Nicolás Avellaneda"
-    )
-    
-    base <- limpio |>
-      str_to_title(locale = "es") |>
-      str_replace_all(c(
-        "\\bDe\\b" = "de", "\\bLa\\b" = "la", "\\bLas\\b" = "las",
-        "\\bLos\\b" = "los", "\\bDel\\b" = "del", "\\bY\\b" = "y"
-      )) |>
-      str_replace("^([a-záéíóúñ])", toupper)
-    
-    coalesce(unname(correcciones_por_key[key]), base)
-  }
-  
   # Preserva exactamente 1 fila por elemento convirtiendo POLYGON/COLLECTION a MULTIPOLYGON
   asegurar_multipolygon <- function(sfc_geom) {
     crs_actual <- st_crs(sfc_geom)
@@ -169,16 +126,31 @@ if (
   pg_limpios <- extraer_capa_osm(osm_res$osm_polygons)
   
   if (!is.null(pg_limpios) && nrow(pg_limpios) > 0) {
-    ids_mp     <- if (!is.null(mp_limpios)) mp_limpios$osm_id else character(0)
-    nombres_mp <- if (!is.null(mp_limpios)) norm_key(mp_limpios$name) else character(0)
+    ids_mp <- if (!is.null(mp_limpios)) {
+      unique(mp_limpios$osm_id[!is.na(mp_limpios$osm_id) & mp_limpios$osm_id != ""])
+    } else {
+      character(0)
+    }
+    claves_mp <- if (!is.null(mp_limpios)) {
+      mp_limpios |>
+        transmute(nombre_key = norm_key(name), admin_level) |>
+        filter(!is.na(nombre_key), !is.na(admin_level)) |>
+        distinct()
+    } else {
+      tibble(nombre_key = character(), admin_level = character())
+    }
     
     pg_limpios <- pg_limpios |>
       filter(
         boundary == "administrative",
         admin_level %in% c("8", "9", "10"),
-        !osm_id %in% ids_mp,
-        !norm_key(name) %in% nombres_mp
-      )
+        is.na(osm_id) | osm_id == "" | !(osm_id %in% ids_mp)
+      ) |>
+      mutate(nombre_key = norm_key(name)) |>
+      anti_join(claves_mp, by = c("nombre_key", "admin_level")) |>
+      filter(is.na(osm_id) | osm_id == "" | !duplicated(osm_id)) |>
+      filter(!duplicated(paste(nombre_key, admin_level, sep = "\r"))) |>
+      select(-nombre_key)
   }
   
   capa_osm <- if (is.null(mp_limpios) || nrow(mp_limpios) == 0) {
@@ -330,33 +302,9 @@ if (
   # ----------------------------------------------------------------------------
   # 6. Mapeo comercial, disolución sin keys duplicadas y simplificación
   # ----------------------------------------------------------------------------
-  nombres_comerciales_map <- c(
-    "lisandro de la torre"               = "Arroyito",
-    "alberto olmedo"                     = "Pichincha",
-    "general jose de san martin"         = "Tablada",
-    "general san martin"                 = "Tablada",
-    "las malvinas"                       = "Puerto Norte / Refinería",
-    "islas malvinas"                     = "Puerto Norte / Refinería",
-    "nuestra senora de lourdes"          = "Lourdes",
-    "del abasto"                         = "Abasto",
-    "espana y hospitales"                = "Hospitales",
-    "larrea y empalme graneros"          = "Empalme Graneros",
-    "luduena sur y norte"                = "Ludueña",
-    "la ceramica y cuyo"                 = "La Cerámica",
-    "jose ignacio rucci"                 = "Rucci",
-    "general las heras"                  = "Las Heras",
-    "republica del saladillo"            = "Saladillo",
-    "saladillo sur"                      = "Saladillo",
-    "remedios de escalada de san martin" = "Remedios de Escalada",
-    "rosario centro"                     = "Centro",
-    "domingo matheu"                     = "Matheu",
-    "presidente roque saenz pena"        = "Roque Sáenz Peña",
-    "celedonio escalada"                 = "La Florida"
-  )
-  
   barrios_oficiales_5347 <- poligonos_unicos |>
     mutate(
-      nombre_comercial     = coalesce(unname(nombres_comerciales_map[barrio_key]), barrio),
+      nombre_comercial     = coalesce(unname(diccionario_barrios_poligono[barrio_key]), barrio),
       nombre_comercial_key = norm_key(nombre_comercial),
       area_km2             = round(as.numeric(st_area(geometry)) / 1e6, 3)
     ) |>
@@ -462,7 +410,9 @@ if (
       filter(!nombre_comercial_key %in% sub_manual$nombre_comercial_key)
     
     idx_tocar <- which(lengths(st_intersects(barrios_5347, union_manual)) > 0)
+    claves_tocadas <- character(0)
     if (length(idx_tocar) > 0) {
+      claves_tocadas <- barrios_5347$nombre_comercial_key[idx_tocar]
       diff_geom <- lapply(st_geometry(barrios_5347)[idx_tocar], function(g) {
         d <- suppressWarnings(
           st_difference(st_sfc(g, crs = 5347), union_manual)
@@ -481,6 +431,23 @@ if (
     barrios_5347 <- barrios_5347 |>
       filter(!st_is_empty(geometry), as.numeric(st_area(geometry)) >= 5000) |>
       rbind(sub_manual)
+
+    if (nrow(sub_manual) > 0) {
+      barrios_5347 <- barrios_5347 |>
+        st_set_precision(1) |>
+        st_make_valid()
+
+      idx_cerrar <- which(
+        barrios_5347$nombre_comercial_key %in%
+          c(claves_tocadas, sub_manual$nombre_comercial_key)
+      )
+      if (length(idx_cerrar) > 0) {
+        st_geometry(barrios_5347)[idx_cerrar] <- cerrar_fisuras(
+          st_geometry(barrios_5347)[idx_cerrar],
+          tol_m = 0.25
+        )
+      }
+    }
     
     message("Recortes manuales integrados: ", paste(sub_manual$nombre_comercial, collapse = ", "))
   } else {
@@ -572,21 +539,6 @@ if (
     st_set_precision(0) |>
     st_transform(4326)
   
-  # Tabla de homologación entre sub-barrios de Mercado Libre y polígonos contenedores
-  homologacion_poligonos_ml <- tribble(
-    ~barrio_ml,      ~nombre_comercial_poligono,
-    "Microcentro",   "Centro",
-    "Macrocentro",   "Centro",
-    "Puerto Norte",  "Puerto Norte / Refinería",
-    "Refinería",     "Puerto Norte / Refinería"
-  )
-  
-  # Avisar si algún destino de homologación no existe en los polígonos descargados
-  faltantes_hom <- setdiff(homologacion_poligonos_ml$nombre_comercial_poligono, barrios_rosario$nombre_comercial)
-  if (length(faltantes_hom) > 0) {
-    warning("Destinos de homologación ausentes en la capa: ", paste(faltantes_hom, collapse = ", "))
-  }
-  
   write_rds(barrios_rosario, ruta_rds)
   write_rds(barrios_oficiales, ruta_oficiales)
   st_write(
@@ -595,7 +547,82 @@ if (
     layer_options = "COORDINATE_PRECISION=6",
     quiet = TRUE
   )
-  write_rds(homologacion_poligonos_ml, ruta_homologacion)
   
   message("Capa guardada con éxito: ", nrow(barrios_rosario), " polígonos comerciales en Rosario.")
+}
+
+# Guardar la homologación compartida, también cuando la capa se carga desde caché.
+write_rds(homologacion_poligonos_ml, ruta_homologacion)
+
+# Verificar destinos de homologación con claves normalizadas.
+poligonos_disponibles <- unique(norm_key(barrios_rosario$nombre_comercial))
+faltantes_hom <- homologacion_poligonos_ml |>
+  mutate(nombre_comercial_key = norm_key(nombre_comercial_poligono)) |>
+  filter(!nombre_comercial_key %in% poligonos_disponibles) |>
+  distinct(nombre_comercial_poligono)
+
+if (nrow(faltantes_hom) > 0) {
+  warning(
+    "Destinos de homologación ausentes en la capa: ",
+    paste(faltantes_hom$nombre_comercial_poligono, collapse = ", ")
+  )
+} else {
+  message("Todos los destinos de homologación están presentes en la capa.")
+}
+
+# Auditar anillos interiores sin modificar la geometría cargada.
+contar_anillos_interiores <- function(geom) {
+  contar_en_poligono <- function(poligono) max(length(poligono) - 1L, 0L)
+
+  if (inherits(geom, "POLYGON")) {
+    contar_en_poligono(geom)
+  } else if (inherits(geom, "MULTIPOLYGON")) {
+    sum(purrr::map_int(geom, contar_en_poligono))
+  } else {
+    0L
+  }
+}
+
+auditoria_huecos <- tibble(
+  nombre_comercial = barrios_rosario$nombre_comercial,
+  anillos_interiores = purrr::map_int(
+    st_geometry(barrios_rosario),
+    contar_anillos_interiores
+  )
+) |>
+  filter(anillos_interiores > 0) |>
+  arrange(desc(anillos_interiores), nombre_comercial)
+
+if (nrow(auditoria_huecos) > 0) {
+  message("Polígonos con anillos interiores (revisión topológica):")
+  print(auditoria_huecos)
+} else {
+  message("La auditoría no encontró anillos interiores en los polígonos.")
+}
+
+# Comparar barrios históricos con nombres comerciales y homologaciones de ML.
+ruta_historico <- "data/historico_rosario.rds"
+if (file.exists(ruta_historico)) {
+  historico_rosario <- read_rds(ruta_historico)
+  claves_validas_capa <- unique(c(
+    norm_key(barrios_rosario$nombre_comercial),
+    norm_key(homologacion_poligonos_ml$barrio_ml)
+  ))
+  claves_genericas <- norm_key(c("Sin especificar", "Fuera de Rosario"))
+
+  barrios_sin_cobertura <- historico_rosario |>
+    mutate(barrio_key_auditoria = norm_key(barrio)) |>
+    filter(
+      !is.na(barrio_key_auditoria),
+      !(barrio_key_auditoria %in% claves_genericas),
+      !(barrio_key_auditoria %in% claves_validas_capa)
+    ) |>
+    count(barrio, name = "avisos", sort = TRUE)
+
+  if (nrow(barrios_sin_cobertura) > 0) {
+    message("Barrios del histórico sin coincidencia en la capa ni en la homologación:")
+    print(barrios_sin_cobertura)
+  } else {
+    message("Todos los barrios históricos coinciden con la capa o su homologación.")
+  }
 }

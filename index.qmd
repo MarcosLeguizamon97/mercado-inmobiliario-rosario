@@ -346,11 +346,17 @@ Explora la distribución espacial sobre los polígonos oficiales de Rosario alte
 ruta_geo <- "data/geo/barrios_rosario.rds"
 ruta_homolog <- "data/geo/homologacion_poligonos_ml.rds"
 
-if (!file.exists(ruta_geo) || !file.exists(ruta_homolog)) {
-  forzar_descarga <- TRUE
+if (!file.exists(ruta_geo)) {
+  stop(
+    "Falta la capa geográfica ", ruta_geo,
+    ". Restaurala desde git o ejecutá R/00_capa_geografica.R manualmente con `forzar_descarga <- TRUE`.",
+    call. = FALSE
+  )
+}
+if (!file.exists(ruta_homolog)) {
+  forzar_descarga <- FALSE
   source("R/00_capa_geografica.R", local = TRUE)
 }
-
 capa_barrios <- read_rds(ruta_geo)
 homologacion_ml <- read_rds(ruta_homolog)
 
@@ -797,6 +803,34 @@ datos_mes_op <- datos |>
     if (!is.null(operacion_filtro)) tolower(operacion) == tolower(operacion_filtro) else TRUE
   )
 
+inmob_fuentes_barrio_txt <- if ("fuente_barrio" %in% names(datos_mes_op)) {
+  if (nrow(datos_mes_op) == 0) {
+    ""
+  } else {
+    porcentaje_fuente <- function(fuente) {
+      formatC(
+        sum(datos_mes_op$fuente_barrio == fuente, na.rm = TRUE) /
+          nrow(datos_mes_op) * 100,
+        format = "f",
+        digits = 1,
+        decimal.mark = ","
+      )
+    }
+
+    paste0(
+      "La asignación de barrio provino de la tarjeta en ",
+      porcentaje_fuente("tarjeta"),
+      "%, de geocodificación en ",
+      porcentaje_fuente("geocodificado"),
+      "% y del filtro de búsqueda en ",
+      porcentaje_fuente("filtro"),
+      "% de los avisos del período."
+    )
+  }
+} else {
+  ""
+}
+
 base_inmob <- datos_mes_op |>
   filter(
     !is.na(inmobiliaria),
@@ -1071,7 +1105,7 @@ fig_top10_pct
 En el relevamiento de **`r mes_reciente`** (`r inmob_label_op`), las diez inmobiliarias con mayor volumen concentran **`r inmob_n_top10_txt`** de los **`r inmob_n_ident_txt`** avisos identificables con dato de ambientes (**`r inmob_pct_top10`%** del subconjunto). En forma agregada, la oferta de este grupo se apoya principalmente en **`r inmob_amb_dom_1`** (**`r inmob_pct_dom_1`%**) y **`r inmob_amb_dom_2`** (**`r inmob_pct_dom_2`%**), aunque la mezcla de tipologías no es uniforme entre firmas. `r inmob_txt_global``r inmob_txt_celdas`
 
 ::: {.callout-note appearance="minimal"}
-**Nota metodológica:** el análisis excluye los avisos catalogados como *Sin especificar* (**`r inmob_sin_esp_pct`%** de la oferta de `r inmob_label_op` en el período), por lo que refleja únicamente el subconjunto identificable en el relevamiento (dentro de redes franquiciadas, solo aquellas cuya denominación queda capturada por el scraper). Asimismo, eventuales republicaciones de una misma unidad pueden inflar levemente la significancia de la prueba χ², que asume observaciones independientes.
+**Nota metodológica:** el análisis excluye los avisos catalogados como *Sin especificar* (**`r inmob_sin_esp_pct`%** de la oferta de `r inmob_label_op` en el período), por lo que refleja únicamente el subconjunto identificable en el relevamiento (dentro de redes franquiciadas, solo aquellas cuya denominación queda capturada por el scraper). Asimismo, eventuales republicaciones de una misma unidad pueden inflar levemente la significancia de la prueba χ², que asume observaciones independientes. `r if (nzchar(inmob_fuentes_barrio_txt)) paste0(" ", inmob_fuentes_barrio_txt) else ""`
 :::
 
 ```{r seccion-historica-titulo, eval=hay_historico, results='asis'}
