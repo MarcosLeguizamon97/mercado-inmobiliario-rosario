@@ -1,11 +1,11 @@
 # ==============================================================================
-# Geocodificación en cascada de avisos dudosos y cruce con barrios existentes
+# Geocodificación con Georef (datos.gob.ar) de avisos dudosos y cruce espacial
 # Ejecutar desde la raíz del proyecto.
 # ==============================================================================
 
-if (!requireNamespace("tidygeocoder", quietly = TRUE)) {
+if (!requireNamespace("httr2", quietly = TRUE)) {
   stop(
-    "Falta el paquete 'tidygeocoder'. Instálalo con install.packages('tidygeocoder') ",
+    "Falta el paquete 'httr2'. Instálalo con install.packages('httr2') ",
     "y vuelve a ejecutar este script.",
     call. = FALSE
   )
@@ -13,30 +13,55 @@ if (!requireNamespace("tidygeocoder", quietly = TRUE)) {
 
 library(tidyverse)
 library(sf)
-library(tidygeocoder)
+library(httr2)
 
 source("R/utils_barrios.R")
 
 # Parámetros configurables
-modo_piloto <- TRUE
+modo_piloto <- FALSE
 max_consultas <- 20L
 distancia_tolerancia_m <- 50
-pausa_seg <- 1.1
-metodo_geo <- "osm"
-guardar_historico <- FALSE
+pausa_seg <- 0.25
+metodo_geo <- "georef"
+guardar_historico <- TRUE
 
-# Para evaluar Georef de datos.gob.ar, comparar cobertura y precisión contra OSM
-# en una muestra revisada manualmente antes de cambiar metodo_geo.
 if (modo_piloto && guardar_historico) {
   warning("El modo piloto impide guardar cambios en el histórico.")
   guardar_historico <- FALSE
 }
-
-if (!identical(metodo_geo, "osm")) {
-  stop("Este script implementa actualmente metodo_geo = 'osm'.", call. = FALSE)
+if (!identical(metodo_geo, "georef")) {
+  stop("Este script implementa actualmente metodo_geo = 'georef'.", call. = FALSE)
 }
 if (modo_piloto && (!is.numeric(max_consultas) || max_consultas < 0)) {
   stop("'max_consultas' debe ser un número no negativo.", call. = FALSE)
+}
+
+normalizar_calle_georef <- function(x) {
+  clave <- norm_key(x, quitar_prefijo_barrio = FALSE)
+  clave <- stringr::str_replace_all(clave, "[.'\"`]+", " ")
+  clave <- stringr::str_replace(clave, "\\bov\\s+lagos\\b", "ovidio lagos")
+  clave <- stringr::str_replace(
+    clave,
+    "\\b(?:juan|j)\\s+(?:manuel|m)\\s+de\\s+rosas\\b",
+    "j m de rosas"
+  )
+  clave <- stringr::str_squish(clave)
+  clave <- stringr::str_replace(
+    clave,
+    "^1(?:ro|ero|er|°|º)?\\s+(de\\s+mayo\\b)",
+    "1 \\1"
+  )
+  clave <- stringr::str_replace(clave, "^(?:av|avenida)\\s+", "av ")
+  clave <- stringr::str_replace(clave, "^(?:bv|blvd|bulevar|boulevard)\\s+", "bv ")
+  clave <- stringr::str_replace(clave, "^(?:pte|pres|presidente)\\s+", "pres ")
+  clave <- stringr::str_replace(clave, "^(?:pje|pasaje)\\s+", "pje ")
+  clave <- stringr::str_replace(clave, "\\bov\\s+lagos\\b", "ovidio lagos")
+  clave <- stringr::str_replace(
+    clave,
+    "\\b(?:juan|j)\\s+(?:manuel|m)\\s+de\\s+rosas\\b",
+    "j m de rosas"
+  )
+  stringr::str_squish(clave)
 }
 
 ruta_historico <- "data/historico_rosario.rds"
@@ -94,6 +119,8 @@ if (!file.exists(ruta_cache)) {
     lat = double(),
     lon = double(),
     estado = character(),
+    nomenclatura = character(),
+    fuente_geo = character(),
     fecha_consulta = as.POSIXct(character(), tz = "UTC")
   )
   readr::write_rds(cache_geocodificacion, ruta_cache)
@@ -118,6 +145,11 @@ if (length(faltan_cache) > 0) {
     call. = FALSE
   )
 }
+for (col_opt in c("nomenclatura", "fuente_geo")) {
+  if (!col_opt %in% names(cache_geocodificacion)) {
+    cache_geocodificacion[[col_opt]] <- NA_character_
+  }
+}
 if (!inherits(cache_geocodificacion$fecha_consulta, "POSIXt")) {
   cache_geocodificacion$fecha_consulta <- as.POSIXct(
     as.character(cache_geocodificacion$fecha_consulta),
@@ -127,12 +159,14 @@ if (!inherits(cache_geocodificacion$fecha_consulta, "POSIXt")) {
 
 cache_geocodificacion <- cache_geocodificacion |>
   transmute(
-    calle_key = norm_key(as.character(calle_key), quitar_prefijo_barrio = FALSE),
+    calle_key = normalizar_calle_georef(as.character(calle_key)),
     calle = as.character(calle),
     altura_cuadra = as.integer(altura_cuadra),
     lat = as.numeric(lat),
     lon = as.numeric(lon),
     estado = as.character(estado),
+    nomenclatura = as.character(nomenclatura),
+    fuente_geo = as.character(fuente_geo),
     fecha_consulta = as.POSIXct(fecha_consulta, tz = "UTC")
   ) |>
   distinct(calle_key, altura_cuadra, .keep_all = TRUE)
@@ -150,7 +184,7 @@ historico <- historico |>
 
 avisos_dudosos <- historico |>
   mutate(
-    calle_key = norm_key(calle, quitar_prefijo_barrio = FALSE),
+    calle_key = normalizar_calle_georef(calle),
     es_dudoso = coalesce(barrio_origen == "filtro", FALSE) |
       coalesce(barrio_no_mapeado, FALSE) |
       coalesce(barrio == "Sin especificar", FALSE)
@@ -166,8 +200,13 @@ avisos_dudosos <- historico |>
 
 pares_candidatos <- avisos_dudosos |>
   group_by(calle_key, altura_cuadra) |>
-  summarise(calle = first(calle), .groups = "drop") |>
-  select(calle_key, calle, altura_cuadra)
+  summarise(
+    calle = first(calle),
+    avisos = n(),
+    .groups = "drop"
+  ) |>
+  arrange(desc(avisos)) |>
+  select(calle_key, calle, altura_cuadra, avisos)
 
 pares_consulta <- pares_candidatos |>
   anti_join(
@@ -175,19 +214,24 @@ pares_consulta <- pares_candidatos |>
     by = c("calle_key", "altura_cuadra")
   )
 
+message(
+  "Cuadras únicas tras normalización: ", nrow(pares_candidatos),
+  " | Pendientes de consultar: ", nrow(pares_consulta)
+)
+
 if (modo_piloto) {
   pares_consulta <- pares_consulta |>
+    group_by(calle_key) |>
+    slice_head(n = 1) |>
+    ungroup() |>
+    arrange(desc(avisos)) |>
     slice_head(n = as.integer(max_consultas))
 }
 
 pares_consulta <- pares_consulta |>
   mutate(
-    direccion_query = paste0(
-      calle,
-      " ",
-      altura_cuadra,
-      ", Rosario, Santa Fe, Argentina"
-    )
+    altura_query = if_else(altura_cuadra == 0L, 50L, altura_cuadra),
+    direccion_query = paste0(calle_key, " ", altura_query)
   )
 
 resultados_consultas <- tibble::tibble(
@@ -199,23 +243,28 @@ resultados_consultas <- tibble::tibble(
 for (i in seq_len(nrow(pares_consulta))) {
   consulta <- pares_consulta[i, ]
   mensaje_error <- NULL
-
-  respuesta <- tryCatch(
-    tidygeocoder::geocode(
-      tibble::tibble(direccion_query = consulta$direccion_query),
-      address = direccion_query,
-      method = metodo_geo,
-      lat = lat,
-      long = lon,
-      limit = 1,
-      quiet = TRUE
-    ),
+  
+  resp <- tryCatch(
+    {
+      req <- httr2::request("https://apis.datos.gob.ar/georef/api/direcciones") |>
+        httr2::req_url_query(
+          direccion = consulta$direccion_query,
+          provincia = "Santa Fe",
+          departamento = "Rosario",
+          localidad = "Rosario",
+          max = 1
+        ) |>
+        httr2::req_timeout(15) |>
+        httr2::req_retry(max_tries = 2)
+      resp_http <- httr2::req_perform(req)
+      httr2::resp_body_json(resp_http, simplifyVector = FALSE)
+    },
     error = function(e) {
       mensaje_error <<- conditionMessage(e)
       NULL
     }
   )
-
+  
   if (!is.null(mensaje_error)) {
     warning(
       "Falló la consulta '",
@@ -225,33 +274,37 @@ for (i in seq_len(nrow(pares_consulta))) {
       call. = FALSE
     )
   }
-
+  
   latitud <- NA_real_
   longitud <- NA_real_
-  if (!is.null(respuesta) && nrow(respuesta) > 0) {
-    if ("lat" %in% names(respuesta)) {
-      latitud <- suppressWarnings(as.numeric(respuesta$lat[[1]]))
-    }
-    if ("lon" %in% names(respuesta)) {
-      longitud <- suppressWarnings(as.numeric(respuesta$lon[[1]]))
-    } else if ("long" %in% names(respuesta)) {
-      longitud <- suppressWarnings(as.numeric(respuesta$long[[1]]))
-    }
+  nomenclatura_res <- NA_character_
+  localidad_res <- NA_character_
+  
+  if (!is.null(resp) && !is.null(resp$direcciones) && length(resp$direcciones) > 0) {
+    d <- resp$direcciones[[1]]
+    if (!is.null(d$ubicacion$lat)) latitud <- suppressWarnings(as.numeric(d$ubicacion$lat))
+    if (!is.null(d$ubicacion$lon)) longitud <- suppressWarnings(as.numeric(d$ubicacion$lon))
+    if (!is.null(d$nomenclatura)) nomenclatura_res <- as.character(d$nomenclatura)
+    if (!is.null(d$localidad_censal$nombre)) localidad_res <- as.character(d$localidad_censal$nombre)
   }
-
+  
+  localidad_ok <- is.na(localidad_res) ||
+    identical(norm_key(localidad_res, quitar_prefijo_barrio = FALSE), "rosario")
+  
   estado <- if (!is.null(mensaje_error)) {
     "error"
   } else if (is.na(latitud) || is.na(longitud)) {
     "sin_resultado"
   } else if (
+    !localidad_ok ||
     longitud < -60.82 || longitud > -60.58 ||
-      latitud < -33.04 || latitud > -32.85
+    latitud < -33.04 || latitud > -32.85
   ) {
     "fuera_rosario"
   } else {
     "ok"
   }
-
+  
   nueva_consulta <- tibble::tibble(
     calle_key = consulta$calle_key,
     calle = consulta$calle,
@@ -259,9 +312,11 @@ for (i in seq_len(nrow(pares_consulta))) {
     lat = latitud,
     lon = longitud,
     estado = estado,
+    nomenclatura = nomenclatura_res,
+    fuente_geo = metodo_geo,
     fecha_consulta = Sys.time()
   )
-
+  
   cache_geocodificacion <- bind_rows(cache_geocodificacion, nueva_consulta) |>
     distinct(calle_key, altura_cuadra, .keep_all = TRUE)
   readr::write_rds(cache_geocodificacion, ruta_cache)
@@ -269,7 +324,7 @@ for (i in seq_len(nrow(pares_consulta))) {
     resultados_consultas,
     nueva_consulta |> select(calle_key, altura_cuadra, estado)
   )
-
+  
   message(
     "Consulta ",
     i,
@@ -278,7 +333,8 @@ for (i in seq_len(nrow(pares_consulta))) {
     ": ",
     estado,
     " - ",
-    consulta$direccion_query
+    consulta$direccion_query,
+    if (!is.na(nomenclatura_res)) paste0(" -> ", nomenclatura_res) else ""
   )
   Sys.sleep(pausa_seg)
 }
@@ -333,7 +389,7 @@ if (nrow(puntos_validos) > 0) {
 
     if (length(indices_asignables) > 0) {
       puntos_con_barrio$barrio_geo[indices_asignables] <-
-        barrios_poligonos$nombre_comercial[indices_cercanos[dentro_tolerancia]]
+        barrios_poligonos$barrio_geo[indices_cercanos[dentro_tolerancia]]
       puntos_con_barrio$metodo_cruce[indices_asignables] <- "tolerancia"
     }
   }

@@ -296,7 +296,16 @@ scrapear_barrio_biseccion_precio <- function(b, operacion, slug, barrio_nombre, 
     paginas_extra <- paginas_extra + 1L
     pub_tramo <- extraer_total_anuncios(lectura_1$html)
 
-    if (is.na(pub_tramo) || pub_tramo == 0 || nrow(lectura_1$df) == 0) next
+    if (is.na(pub_tramo) || pub_tramo == 0) next
+    if (nrow(lectura_1$df) == 0) {
+      if (pub_tramo > max_avisos_tramo) {
+        warning(sprintf(
+          "[%s | %s] El tramo %.0f-%.0f %s informó %d avisos (supera el tope de %d) pero no devolvió tarjetas; se omitió.",
+          toupper(operacion), barrio_nombre, min_p, max_p, moneda_t, pub_tramo, max_avisos_tramo
+        ), call. = FALSE)
+      }
+      next
+    }
 
     # Si el sub-rango sigue superando 2.016 avisos, dividir en dos mitades
     if (pub_tramo > max_avisos_tramo && (max_p - min_p) > paso_minimo) {

@@ -120,6 +120,9 @@ diccionario_barrios_ml <- c(
   "urquiza" = "Urquiza",
   "las delicias" = "Las Delicias",
   "roque saenz pena" = "Roque Sáenz Peña",
+  "barrio parque" = "Barrio Parque",
+  "parque" = "Barrio Parque",
+  "jorge cura" = "Jorge Cura",
   "inmobiliaria" = "Sin especificar",
   "dueno directo" = "Sin especificar",
   "celedonio escalada" = "La Florida",
@@ -270,7 +273,12 @@ separar_calle_altura <- function(dir) {
   limpio <- stringr::str_squish(dir)
   limpio <- stringr::str_remove(
     limpio,
-    "(?i)\\s+(?:piso|depto|departamento|unidad|uf|oficina|of\\.?|local|loc\\.?|pb)(?:\\s|$).*$"
+    "(?i)(?:\\s*[-,]\\s*\\d{1,2}[°º]?)?\\s+(?:piso|depto|departamento|unidad|uf|oficina|of\\.?|local|loc\\.?|pb)(?:\\s|$).*$"
+  )
+  limpio <- stringr::str_replace(
+    limpio,
+    "(?i)^(.+?\\d)\\s+torre\\b.*$",
+    "\\1"
   )
   limpio <- stringr::str_replace_all(
     limpio,
@@ -282,19 +290,26 @@ separar_calle_altura <- function(dir) {
     "(\\d{1,5})\\s*[-/]\\s*\\d{1,5}",
     "\\1"
   )
+  limpio <- stringr::str_remove(limpio, "\\s*[-–—]+\\s*$")
   limpio <- stringr::str_squish(limpio)
-
-  patron_altura <- "^(.+?)\\s+(?:al\\s+)?(\\d{1,5})(?:\\s*bis)?\\s*$"
+  
+  patron_altura <- "^(.+?)\\s+(?:al\\s+)?(\\d{1,5})(?:\\s*bis)?(?:\\s+\\d{1,2}[°º]?){0,2}\\s*$"
   coincide <- stringr::str_match(limpio, stringr::regex(patron_altura, ignore_case = TRUE))
   altura <- suppressWarnings(as.integer(coincide[, 3]))
+  altura[!is.na(altura) & (altura <= 0L | altura > 15000L)] <- NA_integer_
+  
   interseccion <- stringr::str_detect(
     limpio,
-    stringr::regex("\\b(?:esquina|esq\\.?|entre)\\b", ignore_case = TRUE)
+    stringr::regex("\\b(?:esquina|esq\\.?)\\b", ignore_case = TRUE)
   ) | (
-    stringr::str_detect(limpio, "\\s+y\\s+") &
+    stringr::str_detect(
+      limpio,
+      stringr::regex("\\bentre\\b|\\s+y\\s+", ignore_case = TRUE)
+    ) &
       is.na(altura)
   )
   interseccion[is.na(interseccion)] <- FALSE
+  
   calle <- ifelse(!is.na(coincide[, 2]), coincide[, 2], limpio)
   calle[interseccion] <- limpio[interseccion]
   altura[interseccion] <- NA_integer_
@@ -303,7 +318,7 @@ separar_calle_altura <- function(dir) {
     as.integer(floor(altura / 100) * 100),
     NA_integer_
   )
-
+  
   tibble::tibble(
     calle = as.character(calle),
     altura = as.integer(altura),

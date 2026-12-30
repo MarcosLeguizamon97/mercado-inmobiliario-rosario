@@ -346,11 +346,17 @@ Explora la distribución espacial sobre los polígonos oficiales de Rosario alte
 ruta_geo <- "data/geo/barrios_rosario.rds"
 ruta_homolog <- "data/geo/homologacion_poligonos_ml.rds"
 
-if (!file.exists(ruta_geo) || !file.exists(ruta_homolog)) {
-  forzar_descarga <- TRUE
+if (!file.exists(ruta_geo)) {
+  stop(
+    "Falta la capa geográfica ", ruta_geo,
+    ". Restaurala desde git o ejecutá R/00_capa_geografica.R manualmente con `forzar_descarga <- TRUE`.",
+    call. = FALSE
+  )
+}
+if (!file.exists(ruta_homolog)) {
+  forzar_descarga <- FALSE
   source("R/00_capa_geografica.R", local = TRUE)
 }
-
 capa_barrios <- read_rds(ruta_geo)
 homologacion_ml <- read_rds(ruta_homolog)
 
